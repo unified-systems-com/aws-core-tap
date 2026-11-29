@@ -33,6 +33,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionError
+
+from tap_cares import NOT_CONFIGURABLE
 from tap_cares.collectors import (
     CollectorBase,
     CollectorDocRef,
@@ -47,12 +49,7 @@ from tap_cares.exceptions import (
     SecretValidationError,
 )
 
-from .selection import (
-    SelectionError,
-    apply_type_selection,
-    echo as selection_echo,
-    parse_selection,
-)
+from . import compliance, iam_credentials, ssm_compliance, ssm_patch
 from .authority import (
     COMPLETE,
     anchor_reads,
@@ -98,27 +95,32 @@ from .credentials import (
     resolve_partition,
     resolve_regions,
 )
-from . import compliance, ssm_compliance, ssm_patch
 from .customfns import build_custom_fn_registry
-from .edges import EdgeError, account_ref, emit_containment, emit_edges
 from .ecs import CONTAINER_TYPE as ECS_CONTAINER_TYPE
-from .findings import READ_THROUGH, FindingsLimits, read_through_of
 from .ecs import image_writes, revision_label, walks_of, withhold_undescribed_task_definitions
+from .edges import EdgeError, account_ref, emit_containment, emit_edges
 from .elb_topology import walks_of as listener_walks_of
 from .elb_topology import withhold_unreplaced_lb_routes
-from .route53_records import walk_of as route53_walk_of
-from . import iam_credentials
-from .route53_records import withhold_unreplaced_zone_routes
 from .endpoint_probe import EndpointProbe, request_host
 from .envelope import jsonable
+from .findings import READ_THROUGH, FindingsLimits, read_through_of
 from .hydrate import hydrate_item
 from .identity import IdentityError, node_ref
 from .landing_zone import LandingZoneRead, collect_landing_zone
 from .ledger import CallLedger
 from .listing import ListingWalk, surface_statement
 from .manifest import load_manifest, manifest_entries
-from .outcomes import NOT_CONFIGURED, NOT_READABLE, NOT_TAGGABLE, THROTTLED, UNSUPPORTED_IN_PARTITION, Outcome, classify, classify_tag_read
 from .organizations import OrganizationTree, collect_organization, organizations_client
+from .outcomes import (
+    NOT_CONFIGURED,
+    NOT_READABLE,
+    NOT_TAGGABLE,
+    THROTTLED,
+    UNSUPPORTED_IN_PARTITION,
+    Outcome,
+    classify,
+    classify_tag_read,
+)
 from .partition import PARTITION_AWS, entry_unavailable_reason
 from .paths import eval_path
 from .progress import Progress
@@ -131,6 +133,16 @@ from .regions import (
     read_region_facts,
 )
 from .rgta import rgta_resource_type_filters, sweep_tags
+from .route53_records import walk_of as route53_walk_of
+from .route53_records import withhold_unreplaced_zone_routes
+from .selection import (
+    SelectionError,
+    apply_type_selection,
+    parse_selection,
+)
+from .selection import (
+    echo as selection_echo,
+)
 from .source import SourceError, UndescribedError, iter_source
 from .tags import normalize_tags, rgta_join_arn
 from .transforms import build_transform_registry
@@ -322,6 +334,15 @@ def _anchor_name(anchor: Mapping[str, Any]) -> str:
 
 class Boto3Collector(CollectorBase):
     """AWS resource collector — manifest-driven, single account, no deletes."""
+
+    # The run-configuration declaration core requires of every collector class (req-tap-cares-runconfig-schema,
+    # req-aws-collector-runtime-8). Nothing is configurable per run: the account, regions, partition and
+    # collection selection are read from the credential envelope, as before, so the collector has exactly one
+    # configuration, the one this plugin seeds (grift/run-configuration.grift.json). One run at a time: two
+    # overlapping runs of the same account would race each other's surfaces and retirements.
+    RUN_CONFIGURATION = NOT_CONFIGURABLE
+    OVERLAP_WITHIN_CONFIGURATION = False
+    OVERLAP_ACROSS_CONFIGURATIONS = False
 
     def _abort(
         self,

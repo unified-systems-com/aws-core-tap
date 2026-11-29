@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
-
 from tap_plugin.aws_core.collectors.boto3_collector import customfns
 from tap_plugin.aws_core.collectors.boto3_collector.collector import resolve_node_tags
 from tap_plugin.aws_core.collectors.boto3_collector.edges import TransformRegistry
@@ -113,32 +112,6 @@ def test_the_ledger_keeps_the_error_code_of_a_refused_call():
 )
 def test_the_elb_alias_region_is_read_from_both_hostname_forms_in_every_partition(host, region):
     assert customfns._elb_alias_region(host) == region
-
-
-def test_the_migration_nulls_only_the_old_default():
-    import importlib
-
-    from django.apps import apps
-
-    migration = importlib.import_module("tap_plugin.aws_core.migrations.0050_observed_fields_are_nullable")
-    seen: list[tuple[str, object]] = []
-
-    class _Manager:
-        def __init__(self, label): self.label = label
-        def filter(self, **kw):
-            seen.append((self.label, kw))
-            return self
-        def update(self, **kw): return 0
-
-    class _Apps:
-        def get_model(self, app, name):
-            real = apps.get_model(app, name.removeprefix("historical"))
-            return type("M", (), {"_meta": real._meta, "_default_manager": _Manager(name)})
-    migration.never_filled_to_unobserved(_Apps(), None)
-    by_field = {tuple(kw.items())[0] for _label, kw in seen}
-    assert ("is_main", False) in by_field and ("is_aws_managed", False) in by_field
-    assert ("endpoint_instance_type", "") in by_field
-    assert not any(value is True for _field, value in by_field)
 
 
 def test_a_path_can_take_the_first_element_of_a_list():

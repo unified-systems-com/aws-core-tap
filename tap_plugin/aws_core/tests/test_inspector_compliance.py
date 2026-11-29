@@ -249,7 +249,7 @@ def test_readiness_names_a_missing_or_old_plugin(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(compliance, "_plugin_version", lambda: False)
     assert "not installed" in compliance.readiness()
     monkeypatch.setattr(compliance, "_plugin_version", lambda: "0.8.7")
-    assert "older than 0.8.13" in compliance.readiness()
+    assert "older than 0.9.0" in compliance.readiness()
     monkeypatch.setattr(compliance, "_plugin_version", lambda: None)
     assert "names no version" in compliance.readiness()
 
@@ -299,9 +299,9 @@ def test_self_test_fails_when_the_option_is_on_and_compliance_core_is_not_ready(
 def _collector() -> Any:
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    from tap_cares.collectors.config import CollectorConfig
+    from tap_cares.tests.fakes import fake_config
 
-    return Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    return Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
 
 
 def _inspector_row(n: int, **extra: Any) -> None:
@@ -319,8 +319,9 @@ def test_held_vulnerabilities_are_found_by_id_or_alias_without_reading_other_row
     """The alias lookup asks the database for the wanted names (jsonb ``?|``), not every row that has aliases."""
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
-    from tap_grid.services import create_node
     from tap_plugin.aws_core.collectors.boto3_collector.compliance import held_vulnerabilities
+
+    from tap_grid.services import create_node
 
     create_node(VULNERABILITY, {"vuln_id": "CVE-2026-0042", "aliases": ["GHSA-aaaa-bbbb-cccc"]})
     create_node(VULNERABILITY, {"vuln_id": "CVE-2026-0043", "aliases": ["GHSA-dddd-eeee-ffff"]})

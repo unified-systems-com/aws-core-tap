@@ -306,7 +306,7 @@ shared schema fragment (`_FINDINGS_PROPS`) for both kinds:
 
 - `data.inspector_compliance_findings` — boolean. Absent or `false`: no compliance_core node or edge is written
   and compliance_core is not looked for. `true`: the run projects its account's stored Inspector findings into
-  compliance_core as its last step, and the self-test checks that compliance_core is installed, at least 0.8.13,
+  compliance_core as its last step, and the self-test checks that compliance_core is installed, at least 0.9.0,
   and carries the types, fields and edges the projection writes
   (`spec-aws-core-landing-zone.md`, `req-aws-landing-zone-inspector-compliance`).
 - `data.ssm_compliance_findings` — boolean, a switch of its own, independent of `inspector_compliance_findings`

@@ -14,9 +14,6 @@ import uuid
 import jsonschema
 import pytest
 from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError, ReadTimeoutError
-from tap_cares.collectors.config import CollectorConfig
-from tap_cares.secrets.models import Secret, SecretRef
-
 from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
 from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
 from tap_plugin.aws_core.collectors.boto3_collector import outcomes
@@ -26,6 +23,9 @@ from tap_plugin.aws_core.collectors.boto3_collector.listing import ListingWalk, 
 from tap_plugin.aws_core.collectors.boto3_collector.manifest import manifest_entries
 from tap_plugin.aws_core.collectors.boto3_collector.regions import STATUS_ENABLED, RegionFacts
 from tap_plugin.aws_core.collectors.boto3_collector.source import CustomFnRegistry, iter_source
+
+from tap_cares.secrets.models import Secret, SecretRef
+from tap_cares.tests.fakes import fake_config
 
 _ACCOUNT = "111122223333"
 _REGION = "us-gov-west-1"
@@ -333,7 +333,7 @@ def _run_with(monkeypatch):
             lambda _s, _region: (lambda service: _Raising(failures[service], calls) if service in failures else _Canned()),
         )
         collector = Boto3Collector(
-            CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
+            fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
         )
         collector.run()
         assert collector.results["error"] == []

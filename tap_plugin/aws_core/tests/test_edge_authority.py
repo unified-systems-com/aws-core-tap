@@ -50,7 +50,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.manifest import manifest_ent
 from tap_plugin.aws_core.collectors.boto3_collector.projection import project_item
 from tap_plugin.aws_core.collectors.boto3_collector.transforms import build_transform_registry
 
-from tap_cares.collectors.config import CollectorConfig
+from tap_cares.tests.fakes import fake_config
 
 from .test_boto3_collector_slice import _CANNED, _LB_ARN, _CannedClient, _stub_aws  # noqa: F401 (fixture)
 
@@ -834,7 +834,7 @@ def _capture(monkeypatch) -> list[dict[str, Any]]:
 
 
 def _run() -> Boto3Collector:
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     assert collector.results["error"] == []
     return collector

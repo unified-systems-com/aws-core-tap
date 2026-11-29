@@ -34,9 +34,10 @@ OPTION = "inspector_compliance_findings"
 #: The producer half of the neutral finding's natural key.
 SOURCE = "aws_inspector"
 #: compliance_core's slug, and the first release that carries everything below as written (fix_state 0.8.8,
-#: dimension declarations 0.8.12, one CARRIES_COMPLIANCE_FINDING per pair 0.8.13).
+#: dimension declarations 0.8.12, one CARRIES_COMPLIANCE_FINDING per pair 0.8.13), raised to 0.9.0, its TAP 0.6.0
+#: reset release and the first that installs beside a 0.6.0 core. Kept equal to the manifest's depends_on floor.
 PLUGIN = "compliance_core"
-MIN_VERSION = "0.8.13"
+MIN_VERSION = "0.9.0"
 
 FINDING = "compliance_core__compliance_finding"
 VULNERABILITY = "compliance_core__compliance_vulnerability"

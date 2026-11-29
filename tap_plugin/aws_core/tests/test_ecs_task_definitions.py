@@ -38,7 +38,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.transforms import (
 )
 from tap_plugin.aws_core.tests.grid_keys import find_node_id, live_edges, node_id
 
-from tap_cares.collectors.config import CollectorConfig
+from tap_cares.tests.fakes import fake_config
 
 from . import test_boto3_collector_slice as slice_tests
 from .test_ecs_images import _stubbed_walk, _task
@@ -476,7 +476,7 @@ def _ecs_chain(monkeypatch):
 def _run():
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     assert collector.results["error"] == []
     return collector
@@ -524,6 +524,7 @@ class TestImportedThroughCore:
         the task's USES_TASK_DEFINITION scope is claimed partial with the reason on the node, and the batch still
         holds the ACTIVE revision and its edges."""
         from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
+
         from tap_grid.services import get_node
 
         # DescribeTaskDefinition is served by a real ECS client under Stubber (model-checked request and response,
@@ -555,7 +556,7 @@ class TestImportedThroughCore:
             return real_submit(self, document, **kwargs)
 
         monkeypatch.setattr(Boto3Collector, "submit_grift", _capture)
-        collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+        collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
         collector.run()
         stub.assert_no_pending_responses()
         stub.deactivate()

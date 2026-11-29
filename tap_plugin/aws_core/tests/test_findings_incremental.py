@@ -103,8 +103,8 @@ def test_two_runs_carry_the_watermark_on_the_batch_node(monkeypatch: pytest.Monk
     from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
     from tap_plugin.aws_core.collectors.boto3_collector.collector import _SOURCE, Boto3Collector
 
-    from tap_cares.collectors.config import CollectorConfig
     from tap_cares.secrets.models import Secret, SecretRef
+    from tap_cares.tests.fakes import fake_config
     from tap_grid.models import Batch
 
     from .test_landing_zone import _Session
@@ -118,7 +118,7 @@ def test_two_runs_carry_the_watermark_on_the_batch_node(monkeypatch: pytest.Monk
         aws.on("organizations", "describe_organization", _err("AWSOrganizationsNotInUseException"))
         monkeypatch.setattr(collector_mod, "build_session", lambda _data: _Session(aws))
         monkeypatch.setattr(collector_mod, "client_factory", lambda _s, region: lambda service: aws.client_for(service, region))
-        collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+        collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
         collector.run()
         assert collector.results["error"] == []
         return collector

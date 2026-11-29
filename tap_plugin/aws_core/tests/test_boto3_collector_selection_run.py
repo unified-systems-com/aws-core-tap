@@ -18,13 +18,13 @@ import uuid
 from pathlib import Path
 
 import pytest
-from tap_cares.collectors.config import CollectorConfig
-from tap_cares.secrets.models import Secret, SecretRef
-
 from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
 from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
 from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector, Boto3CollectorError
 from tap_plugin.aws_core.tests.grid_keys import find_node_id, node_id
+
+from tap_cares.secrets.models import Secret, SecretRef
+from tap_cares.tests.fakes import fake_config
 
 _ACCOUNT = "111122223333"
 _REGION = "us-gov-west-1"
@@ -122,7 +122,7 @@ def _install(monkeypatch, **selection) -> None:
 
 
 def _run(*, expect_error: bool = False) -> Boto3Collector:
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     if expect_error:
         with pytest.raises(Boto3CollectorError):
             collector.run()

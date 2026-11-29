@@ -21,11 +21,13 @@ dynamic = ["version"]
 # form (computing-core-tap#88); the ECS image-tag writer sends a Docker Hub reference's parts as written.
 # 0.11.0: the first release that keys host on the tap.computing.host_type dimension (computing-core-tap PR 103,
 # tap#1355), published 2026-11-24.
+# 0.12.0: computing_core's TAP 0.6.0 reset release (one 0001_baseline on tap_grid 0001_baseline); no
+# older release installs beside a 0.6.0 core.
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
     "boto3==1.44.7",
     "botocore==1.44.7",
-    "computing-core-tap>=0.11.0,<0.12",
+    "computing-core-tap>=0.12.0,<0.13",
 ]
 
 [project.entry-points."tap.plugins"]

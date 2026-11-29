@@ -279,10 +279,17 @@ def test_removing_a_relational_field_in_bulk_is_refused():
         BulkRemoveFields([RemoveField("Probe", "other")]).state_forwards(APP, state)
 
 
-def test_the_spine_migration_uses_the_bulk_operations():
-    """aws_core 0064 (tap PR 1352) runs 4,629 field changes; one at a time each re-renders the whole state."""
+def test_the_baseline_creates_every_model_in_one_bulk_operation():
+    """aws_core 0001_baseline (the TAP 0.6.0 reset) creates some 1,870 models; one CreateModel at a time each
+    re-renders the whole state, so they are applied as one BulkCreateModels. It is the app's only migration, depends
+    on core's own baseline and replaces nothing."""
     import importlib
+    from pathlib import Path
 
-    migration = importlib.import_module("tap_plugin.aws_core.migrations.0064_spine_copies").Migration
-    assert [type(op).__name__ for op in migration.operations] == ["BulkRemoveFields", "BulkAddFields"]
-    assert ("tap_grid", "0023_spine_copies") in migration.dependencies
+    migration = importlib.import_module("tap_plugin.aws_core.migrations.0001_baseline").Migration
+    assert [type(op).__name__ for op in migration.operations] == ["BulkCreateModels"]
+    assert all(isinstance(op, CreateModel) for op in migration.operations[0].operations)
+    assert ("tap_grid", "0001_baseline") in migration.dependencies
+    assert not getattr(migration, "replaces", None)
+    shipped = sorted(p.stem for p in (Path(__file__).resolve().parent.parent / "migrations").glob("[0-9]*.py"))
+    assert shipped == ["0001_baseline"]

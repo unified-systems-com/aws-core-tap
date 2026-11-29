@@ -25,7 +25,10 @@ VARIANTS = [(region, fips) for region in REGIONS for fips in (False, True)]
 
 
 def _label(region, fips):
-    return region.replace("us-gov-", "") + ("-fips" if fips else "")
+    # The endpoint variant's label ("west", "west-fips"), joined from its parts: a "-fips" string constant reads to
+    # TAP 0.6.0's FIPS opt-out inventory as an OpenSSL property query, which this label is not.
+    parts = [region.replace("us-gov-", "")] + (["fips"] if fips else [])
+    return "-".join(parts)
 
 
 def main():

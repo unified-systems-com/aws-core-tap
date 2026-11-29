@@ -14,13 +14,19 @@ from typing import Any
 
 import pytest
 from tap_plugin.aws_core.collectors.boto3_collector import compliance, ssm_compliance
-from tap_plugin.aws_core.collectors.boto3_collector.compliance import CARRIES, CONCERNS, FINDING, VULNERABILITY, HeldVulnerability
+from tap_plugin.aws_core.collectors.boto3_collector.compliance import (
+    CARRIES,
+    CONCERNS,
+    FINDING,
+    VULNERABILITY,
+    HeldVulnerability,
+)
 from tap_plugin.aws_core.collectors.boto3_collector.identity import composite_natural_key, endpoint_key, node_ref
 from tap_plugin.aws_core.collectors.boto3_collector.ssm_compliance import (
     EXPOSED_STATES,
-    CompleteRead,
     REPORTS,
     RESOLVES,
+    CompleteRead,
     Report,
     finding_ref,
     project,
@@ -311,9 +317,9 @@ def test_self_test_checks_compliance_core_only_when_the_ssm_switch_is_on(monkeyp
 def _collector() -> Any:
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    from tap_cares.collectors.config import CollectorConfig
+    from tap_cares.tests.fakes import fake_config
 
-    return Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    return Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
 
 
 @pytest.mark.django_db
@@ -335,11 +341,11 @@ def test_a_failed_readiness_at_run_time_is_an_error_not_a_failed_run(monkeypatch
 def test_a_run_with_the_switch_on_collects_everything_and_projects_from_what_it_stored(
     _stub_ssm, monkeypatch: pytest.MonkeyPatch  # noqa: F811 — the fixture imported above
 ) -> None:
-    from tap_grid.services import get_node
     from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
     from tap_plugin.aws_core.tests.grid_keys import node_id
 
     from tap_cares.secrets.models import Secret
+    from tap_grid.services import get_node
 
     base = cred.resolve_secret(None)
     monkeypatch.setattr(cred, "resolve_secret", lambda _ref: Secret(**{**base.__dict__, "data": {**base.data, "ssm_compliance_findings": True}}))

@@ -22,8 +22,8 @@ from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collec
 from tap_plugin.aws_core.collectors.boto3_collector.manifest import manifest_entries
 from tap_plugin.aws_core.tests.grid_keys import edge_between, find_node_id, node_id
 
-from tap_cares.collectors.config import CollectorConfig
 from tap_cares.secrets.models import Secret, SecretRef
+from tap_cares.tests.fakes import fake_config
 
 _ACCOUNT = "111122223333"
 _FN_ARN = f"arn:aws:lambda:us-east-1:{_ACCOUNT}:function:sam-handler"
@@ -586,10 +586,7 @@ def test_canned_lambda_and_role_land_on_grid(_stub_aws):
     from tap_grid.services import get_edge, get_node
 
     collector = Boto3Collector(
-        CollectorConfig(
-            collector_entity_id=uuid.uuid7(),
-            collection_job_entity_id=uuid.uuid7(),
-        )
+        fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
     collector.run()
 
@@ -686,10 +683,7 @@ def test_unregistered_custom_fn_is_classified_not_fatal(_stub_aws, monkeypatch):
     monkeypatch.setattr(collector_mod, "build_custom_fn_registry", CustomFnRegistry)
 
     collector = Boto3Collector(
-        CollectorConfig(
-            collector_entity_id=uuid.uuid7(),
-            collection_job_entity_id=uuid.uuid7(),
-        )
+        fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
     collector.run()
     assert collector.results["error"] == []
@@ -718,10 +712,7 @@ def test_unregistered_edge_transform_is_classified_not_fatal(_stub_aws, monkeypa
     monkeypatch.setattr(collector_mod, "build_transform_registry", lambda _partition=None: TransformRegistry())
 
     collector = Boto3Collector(
-        CollectorConfig(
-            collector_entity_id=uuid.uuid7(),
-            collection_job_entity_id=uuid.uuid7(),
-        )
+        fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
     collector.run()
 
@@ -765,10 +756,7 @@ def test_rejected_grift_batch_fails_loudly_not_silently(_stub_aws, monkeypatch):
     monkeypatch.setattr("tap_grid.grift.grift_import", lambda *a, **k: _Result())
 
     collector = Boto3Collector(
-        CollectorConfig(
-            collector_entity_id=uuid.uuid7(),
-            collection_job_entity_id=uuid.uuid7(),
-        )
+        fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
     with pytest.raises(GriftRejectedError):
         collector.run()
@@ -780,7 +768,7 @@ def test_rejected_grift_batch_fails_loudly_not_silently(_stub_aws, monkeypatch):
 
 
 def _run_collector():
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     assert collector.results["error"] == []
 
@@ -1012,6 +1000,7 @@ def test_ecs_describe_denied_still_imports_the_nodes_with_a_gap(_stub_aws, monke
     GRIFT validation from their listed ARNs (nulls for what was not read), each denial is a HYDRATE_GAP
     warning, and no container is invented."""
     from botocore.exceptions import ClientError
+
     from tap_grid.services import get_node
 
     def _denied(self, **_kw):
@@ -1019,7 +1008,7 @@ def test_ecs_describe_denied_still_imports_the_nodes_with_a_gap(_stub_aws, monke
 
     for op in ("describe_clusters", "describe_services", "describe_tasks"):
         monkeypatch.setattr(_CannedClient, op, _denied, raising=False)
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     assert collector.results["error"] == []
 
@@ -1039,7 +1028,7 @@ def test_ecs_describe_denied_still_imports_the_nodes_with_a_gap(_stub_aws, monke
 
 def _collect_once() -> Boto3Collector:
     collector = Boto3Collector(
-        CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
+        fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
     collector.run()
     return collector
