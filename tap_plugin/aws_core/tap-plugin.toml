@@ -47,7 +47,10 @@ plugin_version = "0.9.3" # x-release-please-version
 # 0067) belonged to the pre-reset chain and are gone. 0.6.0 also refuses a collector without a run-configuration
 # declaration and reads GRIFT at the spine 2 / batch 2 record floors. Plugin CI tests against this tag, and the
 # plugin-ci.yml pin in .github/workflows/ci.yml is its commit.
-requires_tap = ">=0.6.0"
+# 0.6.1: the floor, because 0.6.0's FIPS opt-out inventory scanned every installed distribution and aborted a
+# FIPS boot on seven botocore opt-outs; 0.6.1 inventories only core and core's own locked closure
+# (unified-systems-com/tap#1414, req-fips-optout-inventory-6). A plugin will carry its own exemptions (tap#1413).
+requires_tap = ">=0.6.1"
 slug = "aws_core"
 name = "TAP AWS Core"
 description = "Resource-type models and edge types for AWS cloud infrastructure."
