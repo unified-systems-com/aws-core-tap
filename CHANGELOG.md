@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.0...v0.10.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* allow computing_core 0.13 ([64bc01e](https://github.com/unified-systems-com/aws-core-tap/commit/64bc01ecbb5dd169573f0fcc0bc4080357413885))
+* allow computing_core 0.13 ([05b6eea](https://github.com/unified-systems-com/aws-core-tap/commit/05b6eeae49c9c36c8ea5ce856d578533baeb4826))
+
 ## [0.10.0](https://github.com/unified-systems-com/aws-core-tap/compare/v0.9.3...v0.10.0) (2026-11-29)
 
 
