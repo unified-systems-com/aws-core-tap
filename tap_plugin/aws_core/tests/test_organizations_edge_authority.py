@@ -40,7 +40,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.organizations import (
     collect_organization,
 )
 
-from tap_cares.collectors.config import CollectorConfig
+from tap_cares.tests.fakes import fake_config
 
 from .test_boto3_collector_slice import _stub_aws  # noqa: F401 (fixture)
 from .test_organizations import DIMENSIONS, ORG_ID, ROOT_ID, FakeOrganizations, _basic_org
@@ -297,7 +297,7 @@ def _judged_claims(monkeypatch, client: FakeOrganizations) -> list[dict[str, Any
         return SimpleNamespace(imported_batches=[], counts=SimpleNamespace(batches_imported=0))
 
     monkeypatch.setattr(Boto3Collector, "submit_grift", _judge_only)
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     assert collector.results["error"] == []
     return documents[0]["batches"][0]["edge_cases"]["authority"]

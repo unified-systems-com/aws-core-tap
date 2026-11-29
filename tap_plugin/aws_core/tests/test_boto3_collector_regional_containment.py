@@ -25,9 +25,6 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from tap_cares.collectors.config import CollectorConfig
-from tap_cares.secrets.models import Secret, SecretRef
-
 from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
 from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
 from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
@@ -37,6 +34,9 @@ from tap_plugin.aws_core.collectors.boto3_collector.manifest import (
 )
 from tap_plugin.aws_core.tests.grid_dimensions import dimensions_of
 from tap_plugin.aws_core.tests.grid_keys import edge_between, has_edge, node_id
+
+from tap_cares.secrets.models import Secret, SecretRef
+from tap_cares.tests.fakes import fake_config
 
 _FOOTPRINT = "aws_core__aws_account_region"
 
@@ -217,7 +217,7 @@ def _stub_aws(monkeypatch):
 
 def _run() -> Boto3Collector:
     collector = Boto3Collector(
-        CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
+        fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
     collector.run()
     assert collector.results["error"] == []

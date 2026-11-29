@@ -1382,8 +1382,8 @@ def test_collector_run_lands_every_type_and_both_settings(monkeypatch: pytest.Mo
     from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    from tap_cares.collectors.config import CollectorConfig
     from tap_cares.secrets.models import Secret, SecretRef
+    from tap_cares.tests.fakes import fake_config
 
     aws = govcloud()
     aws.on(
@@ -1407,7 +1407,7 @@ def test_collector_run_lands_every_type_and_both_settings(monkeypatch: pytest.Mo
         collector_mod, "client_factory", lambda _s, region: lambda service: aws.client_for(service, region)
     )
     monkeypatch.setattr(collector_mod, "caller_account_id", lambda *a, **k: MGMT)
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     assert collector.results["error"] == []
     assert not [w for w in collector.results["warn"] if w["message_code"] == "LANDING_ZONE_READ_FAILED"]

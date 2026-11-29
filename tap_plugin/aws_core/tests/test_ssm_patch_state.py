@@ -639,8 +639,9 @@ def test_the_four_types_are_registered_and_declare_the_sensitive_members() -> No
 
 @pytest.mark.spec("req-aws-core-ssm-patch-state-11")
 def test_every_projected_payload_passes_the_create_schema_as_grift_import_applies_it() -> None:
-    from tap_grid.registry import get_model_class
     from tap_plugin.aws_core.tests.test_trial_run_live import _create_verb_schema, _prepare_null_payload
+
+    from tap_grid.registry import get_model_class
 
     ssm = _FakeSsm()
     session = _Session()
@@ -710,11 +711,12 @@ def _stub_ssm(monkeypatch):
 @pytest.mark.django_db
 @pytest.mark.spec("req-aws-core-ssm-patch-state-11", "req-aws-core-ssm-patch-state-3", "req-aws-core-ssm-patch-state-5")
 def test_a_collector_run_lands_the_instances_patches_and_compliance_on_the_grid(_stub_ssm) -> None:
-    from tap_cares.collectors.config import CollectorConfig
-    from tap_grid.services import get_node
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    from tap_cares.tests.fakes import fake_config
+    from tap_grid.services import get_node
+
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     assert collector.results["error"] == []
 
@@ -751,20 +753,21 @@ def test_a_closed_gap_is_a_complete_surface_absence_and_its_edge_is_proposed_for
     """The instance installs the patch: the next run sends no edge for it and claims the instance's REPORTS_PATCH
     scope complete, so core records the stale edge as a removal proposal (tap req-grid-reconcile-edge-authority);
     the instance's other gap keeps its edge. Applying the proposal is reconcile's, under armed authority."""
-    from tap_cares.collectors.config import CollectorConfig
+    from tap_plugin.aws_core.collectors.boto3_collector import authority
+    from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
+
+    from tap_cares.tests.fakes import fake_config
     from tap_grid.batch import create_batch
     from tap_grid.caller_context import CallerContext, get_caller_context, set_caller_context
     from tap_grid.models import BatchEvent, BatchEventType
     from tap_grid.reconcile import RUN_CONFIG_KEY, run_config
-    from tap_plugin.aws_core.collectors.boto3_collector import authority
-    from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
     if not authority.importer_accepts_edge_cases():
         pytest.skip("this tap's importer predates edge_cases")
     _stub_ssm.patches[EC2_ID] = [*_stub_ssm.patches[EC2_ID], _patch("glibc.x86_64:0:2.34-1.amzn2023", "MISSING")]
 
     def _run() -> None:
-        collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+        collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
         collector.run()
         assert collector.results["error"] == []
 
@@ -805,19 +808,20 @@ def test_an_instance_whose_patch_state_is_gone_keeps_its_edges(_stub_ssm) -> Non
     """The instance's patch state ages out (or it was never scanned again): the next run has no scan result for it, so
     its REPORTS_PATCH and USES_PATCH_BASELINE reads are partial and core proposes removing neither edge. A closed gap
     is a scan showing it gone (the test above); an unscanned instance is no evidence either way."""
-    from tap_cares.collectors.config import CollectorConfig
+    from tap_plugin.aws_core.collectors.boto3_collector import authority
+    from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
+
+    from tap_cares.tests.fakes import fake_config
     from tap_grid.batch import create_batch
     from tap_grid.caller_context import CallerContext, get_caller_context, set_caller_context
     from tap_grid.models import BatchEvent, BatchEventType
     from tap_grid.reconcile import RUN_CONFIG_KEY, run_config
-    from tap_plugin.aws_core.collectors.boto3_collector import authority
-    from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
     if not authority.importer_accepts_edge_cases():
         pytest.skip("this tap's importer predates edge_cases")
 
     def _run() -> None:
-        collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+        collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
         collector.run()
         assert collector.results["error"] == []
 

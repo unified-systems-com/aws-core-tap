@@ -63,8 +63,8 @@ from tap_plugin.aws_core.collectors.boto3_collector.transforms import (
 from tap_plugin.aws_core.tests.grid_dimensions import stamp_dimensions
 from tap_plugin.aws_core.tests.grid_keys import edge_between, node_id
 
-from tap_cares.collectors.config import CollectorConfig
 from tap_cares.secrets.models import Secret, SecretRef
+from tap_cares.tests.fakes import fake_config
 
 ACCOUNT = "123456789012"
 GOV_ROLE_ARN = f"arn:aws-us-gov:iam::{ACCOUNT}:role/x"
@@ -764,7 +764,7 @@ def _stub_gov(monkeypatch, *, regions: list[str], extra: dict[str, Any] | None =
 
 def _run() -> Boto3Collector:
     collector = Boto3Collector(
-        CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
+        fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
     collector.run()
     return collector
@@ -829,7 +829,7 @@ class TestCollectorRunInGovCloud:
         called: list[str] = []
         monkeypatch.setattr(collector_mod, "caller_account_id", lambda *a, **k: called.append("sts") or ACCOUNT)
         collector = Boto3Collector(
-            CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
+            fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
         )
         with pytest.raises(collector_mod.Boto3CollectorError, match="belong to partition"):
             collector.run()

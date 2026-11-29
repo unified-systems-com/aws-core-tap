@@ -20,8 +20,8 @@ from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
 from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 from tap_plugin.aws_core.tests.grid_keys import edge_between, node_id
 
-from tap_cares.collectors.config import CollectorConfig
 from tap_cares.secrets.models import Secret, SecretRef
+from tap_cares.tests.fakes import fake_config
 
 _ACCOUNT = "111122223333"
 _REGIONS = ["us-gov-west-1", "us-gov-east-1"]
@@ -114,7 +114,7 @@ def test_same_named_log_groups_in_two_regions_both_land(_stub_govcloud) -> None:
     from tap_grid.services import get_edge, get_node
 
     collector = Boto3Collector(
-        CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
+        fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
     collector.run()
 

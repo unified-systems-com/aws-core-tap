@@ -245,9 +245,10 @@ def _members_of(op: str) -> list[Any]:
 
 @pytest.mark.spec("req-aws-core-ssm-baselines-6")
 def test_every_projected_payload_passes_the_create_schema() -> None:
-    from tap_grid.registry import get_model_class
     from tap_plugin.aws_core.collectors.boto3_collector.projection import project_item
     from tap_plugin.aws_core.tests.test_trial_run_live import _create_verb_schema, _prepare_null_payload
+
+    from tap_grid.registry import get_model_class
 
     ssm = _Ssm()
     session = _Session()
@@ -261,19 +262,21 @@ def test_every_projected_payload_passes_the_create_schema() -> None:
 @pytest.mark.django_db
 @pytest.mark.spec("req-aws-core-ssm-baselines-6", "req-aws-core-ssm-baselines-1", "req-aws-core-ssm-baselines-4")
 def test_a_collector_run_lands_the_baselines_defaults_and_groups(_stub_ssm, monkeypatch) -> None:  # noqa: F811
-    from tap_cares.collectors.config import CollectorConfig
-    from tap_grid.services import get_node
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
+
+    from tap_cares.tests.fakes import fake_config
+    from tap_grid.services import get_node
 
     groups, canned = _Ssm().groups, _stub_ssm.pages
     monkeypatch.setattr(_stub_ssm, "pages", lambda method, kwargs: (
         [{"Mappings": groups}] if method == "describe_patch_groups" else canned(method, kwargs)))
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     assert collector.results["error"] == []
 
-    from tap_grid.dimension_names import containment
     from tap_plugin.aws_core.models.ssm_patch_baseline import SsmPatchBaseline
+
+    from tap_grid.dimension_names import containment
 
     aws = get_node(node_id(BASELINE, AWS_BASELINE))
     assert aws.aws_owned is True and aws.tags is None and "DefaultBaseline" not in json.dumps(aws.configuration)

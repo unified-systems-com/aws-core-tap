@@ -17,10 +17,10 @@ import pytest
 from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
 from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector, Boto3CollectorError
 from tap_plugin.aws_core.collectors.boto3_collector.identity import NAMESPACE_AWS_COLLECTOR
-from tap_plugin.aws_core.tests.undeclared_edge import read_as_undeclared
 from tap_plugin.aws_core.tests.grid_keys import edge_between, find_node_id, live_edges, node_id
+from tap_plugin.aws_core.tests.undeclared_edge import read_as_undeclared
 
-from tap_cares.collectors.config import CollectorConfig
+from tap_cares.tests.fakes import fake_config
 
 from . import test_boto3_collector_slice as slice_tests
 from .test_boto3_collector_slice import (
@@ -48,7 +48,7 @@ REGION = "us-east-1"
 
 
 def _run() -> Boto3Collector:
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     return collector
 
@@ -263,7 +263,7 @@ def test_a_node_with_a_hole_in_its_key_fails_the_run_and_writes_nothing(monkeypa
     monkeypatch.setattr(collector_mod, "footprint_envelopes", _thin)
     submitted: list[Any] = []
     monkeypatch.setattr(Boto3Collector, "submit_grift", lambda self, doc, **kw: submitted.append(doc))
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     with pytest.raises(Boto3CollectorError, match="region_code"):
         collector.run()
     assert [e["message_code"] for e in collector.results["error"]] == ["IDENTITY_INCOMPLETE"]

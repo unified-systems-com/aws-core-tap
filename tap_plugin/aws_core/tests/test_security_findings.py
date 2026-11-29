@@ -31,11 +31,12 @@ from tap_plugin.aws_core.collectors.boto3_collector.findings import (
     SECURITYHUB_FINDING,
     SECURITYHUB_SEVERITY_LABELS,
     STANDARDS_SUBSCRIPTION,
+    FindingsLimits,
     analyzer_finding_key,
     guardduty_severity_label,
     securityhub_finding_key,
-    FindingsLimits,
 )
+from tap_plugin.aws_core.collectors.boto3_collector.identity import composite_natural_key
 from tap_plugin.aws_core.collectors.boto3_collector.landing_zone import (
     ACCESS_ANALYZER,
     CONTAINMENT_SURFACES,
@@ -56,7 +57,6 @@ from tap_plugin.aws_core.falsifiers import (
 from tap_grid.falsifier_testing import CASE_DROPPED, CASE_FORBIDDEN, CASE_PRESENT, CASE_REIDENTIFIED, run_four_cases
 from tap_grid.falsifiers import DROPPED_FROM_OBSERVATION, PRESENT_AT_PROBE, UNDETERMINED, unsupported
 from tap_grid.services import get_node
-from tap_plugin.aws_core.collectors.boto3_collector.identity import composite_natural_key
 
 from .test_landing_zone import (
     ANALYZER_ARN,
@@ -1233,8 +1233,8 @@ def test_collector_run_lands_every_new_type(monkeypatch: pytest.MonkeyPatch) -> 
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
     from tap_plugin.aws_core.tests.grid_keys import node_id
 
-    from tap_cares.collectors.config import CollectorConfig
     from tap_cares.secrets.models import Secret, SecretRef
+    from tap_cares.tests.fakes import fake_config
 
     aws = with_findings()
     aws.on(
@@ -1257,7 +1257,7 @@ def test_collector_run_lands_every_new_type(monkeypatch: pytest.MonkeyPatch) -> 
         collector_mod, "client_factory", lambda _s, region: lambda service: aws.client_for(service, region)
     )
     monkeypatch.setattr(collector_mod, "caller_account_id", lambda *a, **k: MGMT)
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     collector.run()
     assert collector.results["error"] == []
     assert not [w for w in collector.results["warn"] if w["message_code"] == "LANDING_ZONE_READ_FAILED"]
