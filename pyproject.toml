@@ -23,11 +23,13 @@ dynamic = ["version"]
 # tap#1355), published 2026-11-24.
 # 0.12.0: computing_core's TAP 0.6.0 reset release (one 0001_baseline on tap_grid 0001_baseline); no
 # older release installs beside a 0.6.0 core.
+# <0.14: 0.13.0 (computing-core-tap PR 119) keys program by its runner (runs_on); aws_core writes no program,
+# so it installs beside 0.13 unchanged.
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
     "boto3==1.44.7",
     "botocore==1.44.7",
-    "computing-core-tap>=0.12.0,<0.13",
+    "computing-core-tap>=0.12.0,<0.14",
 ]
 
 [project.entry-points."tap.plugins"]
