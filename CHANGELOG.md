@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.10.0](https://github.com/unified-systems-com/aws-core-tap/compare/v0.9.3...v0.10.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* needs TAP >= 0.6.0, computing_core >= 0.12.0 and (optionally) compliance_core >= 0.9.0; a database holding the pre-reset chain must be reloaded. The boto3 collector runs only through its seeded run configuration, and a Schedule for it must target that configuration.
+
+### Features
+
+* reset to one 0001_baseline at the TAP 0.6.0 floor ([46a6646](https://github.com/unified-systems-com/aws-core-tap/commit/46a6646d7b7d49fcd6a45c456acb9965521afdeb))
+
+
+### Bug Fixes
+
+* require TAP 0.6.1, whose FIPS opt-out inventory stops at core ([8410872](https://github.com/unified-systems-com/aws-core-tap/commit/84108729a037341a3e0fa6e888c718f38bea6788))
+
 ## [0.9.3](https://github.com/unified-systems-com/aws-core-tap/compare/v0.9.2...v0.9.3) (2026-11-25)
 
 

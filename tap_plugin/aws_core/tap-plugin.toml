@@ -1,5 +1,5 @@
 manifest_version = "0"
-plugin_version = "0.9.3" # x-release-please-version
+plugin_version = "0.10.0" # x-release-please-version
 # 0.2.1 (2026-09-22): the first core release the [falsifiers] table + tap_grid.falsifiers /
 # tap_grid.falsifier_testing (Candidate, Expected, Falsifier, Probe, Verdict, verdict_from_probe,
 # run_four_cases) resolve against — 0.1.6, the release before it, refuses the [falsifiers] key at
@@ -1271,4 +1271,4 @@ run_configuration = "grift/run-configuration.grift.json"
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in — depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "a8cb76da7cc1d57d60584ebad219b62514e497dba4c7bd917e165cd9b5580372"
+sha256 = "bdd28c9e17d2de96d946da13f36a5b77d5ed4f2bf8afa0ff84f7a0b30099a60f"
