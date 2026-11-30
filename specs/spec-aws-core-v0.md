@@ -246,6 +246,7 @@ The categories (representative; the manifest is the canonical, enforced list):
 
 | Category | Edge Types | Description |
 | --- | --- | --- |
+| Provisioning | USES_LAUNCH_TEMPLATE, LAUNCHED_FROM_LAUNCH_TEMPLATE, MANAGES_EC2_INSTANCE | An Auto Scaling group's launch template and instances; an instance's launch template, from the `aws:ec2launchtemplate:id` tag EC2 stamps on it (a filtering transform: any other tag is out of scope, a malformed template id is a partial read) |
 | Structural | DIVIDED_INTO_AZ, NESTED_UNDER_PARENT, BELONGS_TO_ACCOUNT, RESIDES_IN_VPC, PARTITIONED_INTO_SUBNET, RESIDES_IN_SUBNET, USES_SECURITY_GROUP, ATTACHED_TO_VPC, RESIDES_IN_AZ | Region → availability zone reference topology (parent→child); the Organizations tree (child→parent) |
 | Network attachment | ATTACHED_TO_TRANSIT_GATEWAY, ATTACHES_VPC, PEERS_WITH_TRANSIT_GATEWAY, ATTACHES_DX_GATEWAY, CARRIED_ON_CONNECTION, ATTACHED_TO_DX_GATEWAY, TERMINATES_AT_CUSTOMER_DEVICE, CONSUMES_ENDPOINT_SERVICE | Transit gateway attachments, Direct Connect, and PrivateLink |
 | Operational | INVOKES_LAMBDA, ROUTES_TRAFFIC, WRITES_LOGS, RETRIEVES_CONTENT_FROM, RETRIEVES_CERT_FROM, RETRIEVES_SOURCE_FROM, RETRIEVES_SECRET_FROM, RUNS_BUILD, WRITES_OBJECT | Runtime actions, traffic, and data retrieval (`_FROM` = data-backwards) |

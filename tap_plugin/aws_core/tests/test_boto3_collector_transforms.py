@@ -14,8 +14,30 @@ from tap_plugin.aws_core.collectors.boto3_collector.customfns import (
 )
 from tap_plugin.aws_core.collectors.boto3_collector.transforms import (
     build_transform_registry,
+    launch_template_id_from_tag,
     s3_bucket_name_from_origin_domain,
 )
+
+
+class TestLaunchTemplateIdFromTag:
+    def test_the_template_tag_gives_its_id(self) -> None:
+        assert launch_template_id_from_tag({"Key": "aws:ec2launchtemplate:id", "Value": "lt-0123456789abcdef0"}) == "lt-0123456789abcdef0"
+
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            {"Key": "Name", "Value": "web-1"},
+            {"Key": "aws:ec2launchtemplate:version", "Value": "3"},
+            {"Key": "aws:ec2launchtemplate:id", "Value": "lt-short"},
+            {"Key": "aws:ec2launchtemplate:id", "Value": None},
+            "aws:ec2launchtemplate:id",
+        ],
+    )
+    def test_anything_else_names_no_template(self, tag: object) -> None:
+        assert launch_template_id_from_tag(tag) is None
+
+    def test_it_is_registered(self) -> None:
+        assert build_transform_registry().get("launch_template_id_from_tag") is launch_template_id_from_tag
 
 
 class TestS3BucketNameFromOriginDomain:

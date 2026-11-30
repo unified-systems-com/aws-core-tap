@@ -503,6 +503,23 @@ class TestS3Reads:
 # ---------------------------------------------------------------------------
 
 
+class TestLaunchedFromLaunchTemplate:
+    _LT = ("LAUNCHED_FROM_LAUNCH_TEMPLATE__aws_core", "outbound")
+
+    def _instance(self, *tags: dict[str, Any]) -> dict[str, Any]:
+        return {"InstanceId": "i-0123456789abcdef0", "VpcId": "vpc-1", "SubnetId": "subnet-1", "Tags": list(tags)}
+
+    def test_other_tags_are_out_of_scope_so_the_read_is_complete(self):
+        reads = _reads("aws_core__aws_ec2_instance", self._instance({"Key": "Name", "Value": "web-1"}, {"Key": "aws:ec2launchtemplate:id", "Value": "lt-0123456789abcdef0"}))
+        assert reads[self._LT] == COMPLETE
+
+    def test_an_instance_with_no_template_tag_is_complete(self):
+        assert _reads("aws_core__aws_ec2_instance", self._instance({"Key": "Name", "Value": "web-1"}))[self._LT] == COMPLETE
+
+    def test_a_template_tag_that_is_not_an_id_is_partial(self):
+        assert _reads("aws_core__aws_ec2_instance", self._instance({"Key": "aws:ec2launchtemplate:id", "Value": "not-an-id"}))[self._LT] == PARTIAL
+
+
 class TestJudgingRules:
     def test_an_aws_op_item_is_its_own_record(self):
         proxy = {

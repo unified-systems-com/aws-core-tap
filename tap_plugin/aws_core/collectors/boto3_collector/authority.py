@@ -97,7 +97,14 @@ def _a_secrets_manager_reference(value: Any) -> bool:
 #: Transform name -> the test a value must pass for the transform's ``None`` to mean "this value is
 #: not a target of this edge", leaving the read complete. Any other ``None`` for a non-empty value,
 #: from these transforms or any other, is "a reference the collector could not map": ``partial``.
+def _not_the_launch_template_tag(value: Any) -> bool:
+    """Any tag but ``aws:ec2launchtemplate:id`` names no template, so ``LAUNCHED_FROM_LAUNCH_TEMPLATE`` does not cover
+    it. That tag with a value that is not an ``lt-`` id is NOT out of scope."""
+    return not (isinstance(value, dict) and value.get("Key") == "aws:ec2launchtemplate:id")
+
+
 FILTERING_TRANSFORMS: dict[str, Callable[[Any], bool]] = {
+    "launch_template_id_from_tag": _not_the_launch_template_tag,
     "s3_bucket_name_from_origin_domain": _not_an_s3_origin,
     "customer_managed_policy_arn_or_none": _aws_managed_policy,
     "secrets_manager_secret_arn_or_none": _not_a_secrets_manager_reference,
