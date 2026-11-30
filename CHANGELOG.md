@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.2](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.1...v0.10.2) (2026-11-30)
+
+
+### Features
+
+* **edges:** LAUNCHED_FROM_LAUNCH_TEMPLATE, EC2 instance to its launch template ([e1a4957](https://github.com/unified-systems-com/aws-core-tap/commit/e1a49574891deda2d31adadcb4e28e225779a311))
+* **edges:** LAUNCHED_FROM_LAUNCH_TEMPLATE, EC2 instance to its launch template ([91e899e](https://github.com/unified-systems-com/aws-core-tap/commit/91e899e25887a2dc763592ea0a7a5e00858576ef))
+
 ## [0.10.1](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.0...v0.10.1) (2026-11-29)
 
 
