@@ -1588,6 +1588,14 @@
           "key_kind": "id",
           "edge_type": "RESIDES_IN_SUBNET__aws_core",
           "direction": "outbound"
+        },
+        {
+          "value_path": "Tags[]",
+          "target_type": "aws_core__aws_ec2_launch_template",
+          "key_kind": "id",
+          "transform": "launch_template_id_from_tag",
+          "edge_type": "LAUNCHED_FROM_LAUNCH_TEMPLATE__aws_core",
+          "direction": "outbound"
         }
       ],
       "containment": {

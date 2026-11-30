@@ -228,7 +228,25 @@ def ssm_parameter_arn(value: object, *, source_key: object = None) -> str | None
 
 # Manifest transform name -> callable. The single source of truth wired into
 # the engine's TransformRegistry by build_transform_registry().
+#: The tag EC2 stamps on every instance launched from a launch template; ``aws:`` tags cannot be set or removed.
+LAUNCH_TEMPLATE_TAG = "aws:ec2launchtemplate:id"
+_LAUNCH_TEMPLATE_ID_RE = re.compile(r"lt-[0-9a-f]{17}")
+
+
+def launch_template_id_from_tag(value: object) -> str | None:
+    """A ``Tags[]`` element's launch template id: the value of the ``aws:ec2launchtemplate:id`` tag.
+
+    Every other tag is not a reference to a template and gives None, as does a template tag whose value is not
+    an ``lt-`` id (which the edge authority reads as a reference it could not map).
+    """
+    if not isinstance(value, dict) or value.get("Key") != LAUNCH_TEMPLATE_TAG:
+        return None
+    found = value.get("Value")
+    return found if isinstance(found, str) and _LAUNCH_TEMPLATE_ID_RE.fullmatch(found) else None
+
+
 _TRANSFORMS: dict[str, Callable[..., Any]] = {
+    "launch_template_id_from_tag": launch_template_id_from_tag,
     "customer_managed_policy_arn_or_none": customer_managed_policy_arn_or_none,
     "s3_bucket_name_from_origin_domain": s3_bucket_name_from_origin_domain,
     "kms_key_arn_or_none": kms_key_arn_or_none,
