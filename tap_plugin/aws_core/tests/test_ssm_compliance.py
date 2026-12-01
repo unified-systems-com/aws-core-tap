@@ -43,6 +43,8 @@ from tap_plugin.aws_core.tests.test_ssm_patch_state import (  # noqa: F401 — _
     REGION,
     _stub_ssm,
 )
+from tap_plugin.aws_core.tests.run_context_support import with_context
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 PATCH = "aws_core__aws_ssm_patch"
 MI = "aws_core__aws_ssm_managed_instance"
@@ -319,7 +321,7 @@ def _collector() -> Any:
 
     from tap_cares.tests.fakes import fake_config
 
-    return Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    return with_context(Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())))
 
 
 @pytest.mark.django_db
@@ -329,7 +331,7 @@ def test_a_failed_readiness_at_run_time_is_an_error_not_a_failed_run(monkeypatch
     collector = _collector()
     reason = collector._project_ssm_compliance({"ssm_compliance_findings": True}, ACCOUNT)
     assert reason == "compliance_core 0.8.7 is older than 0.8.13"
-    [error] = collector.results["error"]
+    [error] = collector._ctx.report.entries("error")
     assert error["message_code"] == "SSM_COMPLIANCE_PROJECTION_FAILED"
 
 
@@ -352,11 +354,11 @@ def test_a_run_with_the_switch_on_collects_everything_and_projects_from_what_it_
     seen: list[str] = []
     monkeypatch.setattr(compliance, "readiness", lambda: seen.append("checked") or "compliance_core is not installed: absent")
     collector = _collector()
-    collector.run()
+    run_with_context(collector)
     assert seen == ["checked"]
-    [error] = collector.results["error"]
+    [error] = collector._ctx.report.entries("error")
     assert error["message_code"] == "SSM_COMPLIANCE_PROJECTION_FAILED"
-    assert "SSM patch state NOT projected into compliance_core" in collector.summary
+    assert "SSM patch state NOT projected into compliance_core" in collector._ctx.report.summary
     assert get_node(node_id(MI, EC2_ID)).patch_missing_count == 2, "the AWS data is collected either way"
 
     # What the projection reads: the account's stored instances, their REPORTS_PATCH edges and the patches.
@@ -383,8 +385,8 @@ def test_a_run_with_the_switch_on_collects_everything_and_projects_from_what_it_
 def test_a_run_with_the_switch_off_never_looks_for_compliance_core(_stub_ssm, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     monkeypatch.setattr(compliance, "readiness", lambda: pytest.fail("readiness was checked with the switch off"))
     collector = _collector()
-    collector.run()
-    assert collector.results["error"] == []
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
 
 
 # --- writing into compliance_core (only where it is loaded) -----------------------------------------------------------
@@ -408,8 +410,8 @@ def _statuses() -> dict[str, str]:
 
 def _run_on() -> Any:
     collector = _collector()
-    collector.run()
-    assert not [e for e in collector.results["error"] if e["message_code"] == "SSM_COMPLIANCE_PROJECTION_FAILED"]
+    run_with_context(collector)
+    assert not [e for e in collector._ctx.report.entries("error") if e["message_code"] == "SSM_COMPLIANCE_PROJECTION_FAILED"]
     return collector
 
 
@@ -461,8 +463,8 @@ def test_a_read_that_is_not_complete_resolves_nothing(_stub_ssm, monkeypatch: py
     else:
         _stub_ssm.states = [s for s in _stub_ssm.states if s["InstanceId"] not in (EC2_ID, EC2_ID_2)]
     collector = _collector()
-    collector.run()
-    assert not [e for e in collector.results["error"] if e["message_code"] == "SSM_COMPLIANCE_PROJECTION_FAILED"]
+    run_with_context(collector)
+    assert not [e for e in collector._ctx.report.entries("error") if e["message_code"] == "SSM_COMPLIANCE_PROJECTION_FAILED"]
     assert _statuses() == dict.fromkeys(EXPOSED_PAIRS, "open"), failure
 
 

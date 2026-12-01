@@ -1,5 +1,5 @@
 """End-to-end proof of region-scoped containment (tap-plugin-aws-core#49): a real
-``Boto3Collector.run()`` against canned VPC / subnet / EC2 instance / security group responses,
+``Boto3Collector.run(ctx)`` against canned VPC / subnet / EC2 instance / security group responses,
 asserting the footprint node, the ``HOSTS_*`` edges, and the completeness surfaces this run
 authored — all the way through the real pipeline, the same discipline
 ``test_boto3_collector_slice.py`` holds the aws_op path to.
@@ -37,6 +37,7 @@ from tap_plugin.aws_core.tests.grid_keys import edge_between, has_edge, node_id
 
 from tap_cares.secrets.models import Secret, SecretRef
 from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 _FOOTPRINT = "aws_core__aws_account_region"
 
@@ -219,15 +220,15 @@ def _run() -> Boto3Collector:
     collector = Boto3Collector(
         fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
-    collector.run()
-    assert collector.results["error"] == []
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
     return collector
 
 
 def _surface(collector: Boto3Collector, relation: str, region: str) -> dict:
     subject = str(footprint_id(_ACCOUNT, region))
-    matches = [s for s in collector._surfaces if s["relation"] == relation and s["subject"] == subject]
-    assert len(matches) == 1, (relation, region, [(s["relation"], s["subject"]) for s in collector._surfaces])
+    matches = [s for s in collector._ctx.surfaces if s["relation"] == relation and s["subject"] == subject]
+    assert len(matches) == 1, (relation, region, [(s["relation"], s["subject"]) for s in collector._ctx.surfaces])
     return matches[0]
 
 
@@ -412,8 +413,8 @@ class TestLateFailure:
         # Read to the end, not all processed: the surface licenses no retirement of the missing one.
         assert surface["enumeration_complete"] is True, surface
         assert surface["admitted"] is False, surface
-        skips = [w for w in collector.results["warn"] if w["message_code"] == "ENTRY_SKIPPED" and "vpc-x" in w["message"]]
-        assert len(skips) == 1, collector.results["warn"]
+        skips = [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "ENTRY_SKIPPED" and "vpc-x" in w["message"]]
+        assert len(skips) == 1, collector._ctx.report.entries("warn")
 
     def test_any_other_late_source_error_still_drops_the_entry(self, _stub_aws, monkeypatch):
         from tap_plugin.aws_core.collectors.boto3_collector.source import SourceError

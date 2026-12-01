@@ -34,6 +34,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.manifest import manifest_ent
 from tap_plugin.aws_core.collectors.boto3_collector.projection import project_item
 from tap_plugin.aws_core.collectors.boto3_collector.source import iter_source
 from tap_plugin.aws_core.tests.grid_keys import edge_between, find_node_id, node_id
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 ACCOUNT = "111122223333"
 REGION = "us-gov-west-1"
@@ -717,8 +718,8 @@ def test_a_collector_run_lands_the_instances_patches_and_compliance_on_the_grid(
     from tap_grid.services import get_node
 
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
-    assert collector.results["error"] == []
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
 
     instance = get_node(node_id(MI, EC2_ID))
     assert (instance.patch_missing_count, instance.patch_baseline_id) == (2, AWS_BASELINE_ID)
@@ -768,8 +769,8 @@ def test_a_closed_gap_is_a_complete_surface_absence_and_its_edge_is_proposed_for
 
     def _run() -> None:
         collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-        collector.run()
-        assert collector.results["error"] == []
+        run_with_context(collector)
+        assert collector._ctx.report.entries("error") == []
 
     _run()
     openssl = {"partition": PARTITION, "operating_system": "AMAZON_LINUX_2023", "kb_id": "openssl-libs.x86_64:1:3.0.8-1.amzn2023"}
@@ -822,8 +823,8 @@ def test_an_instance_whose_patch_state_is_gone_keeps_its_edges(_stub_ssm) -> Non
 
     def _run() -> None:
         collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-        collector.run()
-        assert collector.results["error"] == []
+        run_with_context(collector)
+        assert collector._ctx.report.entries("error") == []
 
     _run()
     openssl = {"partition": PARTITION, "operating_system": "AMAZON_LINUX_2023", "kb_id": "openssl-libs.x86_64:1:3.0.8-1.amzn2023"}

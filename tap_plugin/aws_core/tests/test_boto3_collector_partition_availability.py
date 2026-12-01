@@ -86,7 +86,7 @@ class TestInARun:
         base._install(monkeypatch, include_types=["qbusiness:*"])
         collector = base._run()
         assert not [s for s, _op in base._RecordingClient.calls if s == "qbusiness"]
-        notes = [r for r in collector.results["info"] if r["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]
+        notes = [r for r in collector._ctx.report.entries("info") if r["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]
         assert len(notes) == len([e for e in _ENTRIES.values() if e["service"] == "qbusiness"])
         assert all("not available in partition aws-us-gov" in r["message"] for r in notes)
 
@@ -94,10 +94,10 @@ class TestInARun:
     def test_listed_entries_do_not_make_a_full_run_a_selected_run(self, monkeypatch):
         base._install(monkeypatch)
         collector = base._run()
-        assert collector._surfaces and collector._surfaces_declared is True
+        assert collector._ctx.surfaces and collector._ctx.surfaces_declared is True
         applied = base._applied(collector)
         assert applied["entries_skipped"] == 0
-        assert len([r for r in collector.results["info"] if r["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]) >= 22
+        assert len([r for r in collector._ctx.report.entries("info") if r["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]) >= 22
 
 
 def _entries_of(service: str) -> list[dict]:
@@ -170,6 +170,6 @@ class TestRegionsInARun:
     def test_a_west_only_service_is_called_in_west_and_skipped_in_east(self, monkeypatch):
         base._install(monkeypatch, include_types=["polly:*"], regions_allowed=["us-gov-west-1", "us-gov-east-1"])
         collector = base._run()
-        skipped = [r for r in collector.results["info"] if r["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]
+        skipped = [r for r in collector._ctx.report.entries("info") if r["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]
         assert skipped and {r["message_data"]["region"] for r in skipped} == {"us-gov-east-1"}
         assert [s for s, _op in base._RecordingClient.calls if s == "polly"], "still called in gov-west"

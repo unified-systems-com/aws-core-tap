@@ -24,6 +24,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.customfns import (
     ssm_patch_groups_described,
 )
 from tap_plugin.aws_core.tests.grid_keys import edge_between, node_id
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 from tap_plugin.aws_core.tests.test_ssm_patch_state import (  # noqa: F401 — _stub_ssm is a fixture
     ACCOUNT,
     AWS_BASELINE,
@@ -271,8 +272,8 @@ def test_a_collector_run_lands_the_baselines_defaults_and_groups(_stub_ssm, monk
     monkeypatch.setattr(_stub_ssm, "pages", lambda method, kwargs: (
         [{"Mappings": groups}] if method == "describe_patch_groups" else canned(method, kwargs)))
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
-    assert collector.results["error"] == []
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
 
     from tap_plugin.aws_core.models.ssm_patch_baseline import SsmPatchBaseline
 

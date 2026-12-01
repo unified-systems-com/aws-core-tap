@@ -24,6 +24,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.landing_zone import GUARDDUT
 
 from .test_landing_zone import EAST, MGMT, REGIONS, WEST, _err, _one, collect
 from .test_security_findings import with_findings
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 STARTED = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 WATERMARK = "2026-11-19T11:45:00Z"
@@ -119,8 +120,8 @@ def test_two_runs_carry_the_watermark_on_the_batch_node(monkeypatch: pytest.Monk
         monkeypatch.setattr(collector_mod, "build_session", lambda _data: _Session(aws))
         monkeypatch.setattr(collector_mod, "client_factory", lambda _s, region: lambda service: aws.client_for(service, region))
         collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-        collector.run()
-        assert collector.results["error"] == []
+        run_with_context(collector)
+        assert collector._ctx.report.entries("error") == []
         return collector
 
     secret = Secret(

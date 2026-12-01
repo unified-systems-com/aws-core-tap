@@ -137,7 +137,7 @@ class EdgeEmission:
     """Result of the edge pass for one node: envelopes + drop warnings.
 
     ``warnings`` are structured drop messages the runtime feeds to
-    ``record_warn`` — one per dropped rule, not per fanned-out value.
+    ``ctx.report.warn`` — one per dropped rule, not per fanned-out value.
     """
 
     envelopes: list[dict[str, Any]]

@@ -88,6 +88,7 @@ from .test_landing_zone import (
     govcloud,
     paged,
 )
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 DETECTOR_KEY = regional_key(MGMT, WEST, DETECTOR_ID)
 INSTANCE_ID = "i-0abc1234def567890"
@@ -1258,9 +1259,9 @@ def test_collector_run_lands_every_new_type(monkeypatch: pytest.MonkeyPatch) -> 
     )
     monkeypatch.setattr(collector_mod, "caller_account_id", lambda *a, **k: MGMT)
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
-    assert collector.results["error"] == []
-    assert not [w for w in collector.results["warn"] if w["message_code"] == "LANDING_ZONE_READ_FAILED"]
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
+    assert not [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "LANDING_ZONE_READ_FAILED"]
     for entity_type, key in (
         (GUARDDUTY_FINDING, _gd_arn("gd-high")),
         (SECURITYHUB_FINDING, {"product_arn": SH_PRODUCT, "finding_id": SH_CONTROL["Id"]}),
@@ -1274,7 +1275,7 @@ def test_collector_run_lands_every_new_type(monkeypatch: pytest.MonkeyPatch) -> 
         node_id(GUARDDUTY_DETECTOR, {"account_id": MGMT, "region": WEST, "detector_id": DETECTOR_ID})
     )
     assert detector.active_finding_counts == {"HIGH": 5, "MEDIUM": 2, "LOW": 9}
-    filtered = [s for s in collector._surfaces if s.get("filter")]
+    filtered = [s for s in collector._ctx.surfaces if s.get("filter")]
     assert filtered and all(s["enumeration_complete"] is False and s["filter_control"] is None for s in filtered)
 
 

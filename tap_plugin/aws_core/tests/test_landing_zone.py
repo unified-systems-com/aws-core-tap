@@ -95,6 +95,7 @@ from tap_grid.falsifiers import (
     unsupported,
 )
 from tap_grid.services import create_node, get_node
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 PARTITION = "aws-us-gov"
 WEST = "us-gov-west-1"
@@ -1408,9 +1409,9 @@ def test_collector_run_lands_every_type_and_both_settings(monkeypatch: pytest.Mo
     )
     monkeypatch.setattr(collector_mod, "caller_account_id", lambda *a, **k: MGMT)
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
-    assert collector.results["error"] == []
-    assert not [w for w in collector.results["warn"] if w["message_code"] == "LANDING_ZONE_READ_FAILED"]
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
+    assert not [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "LANDING_ZONE_READ_FAILED"]
     for entity_type, key in (
         (LANDING_ZONE, LZ_ARN),
         (ENABLED_CONTROL, CONTROL_OU),
@@ -1434,7 +1435,7 @@ def test_collector_run_lands_every_type_and_both_settings(monkeypatch: pytest.Mo
     account = get_node(node_id("aws_core__aws_account", MGMT))
     assert (account.s3_block_public_acls, account.s3_restrict_public_buckets) == (True, False)
     # Not in an organization: the account set is unknown, so no assignment is written.
-    assert "IDENTITY_CENTER_ASSIGNMENTS_INCOMPLETE" in [w["message_code"] for w in collector.results["warn"]]
+    assert "IDENTITY_CENTER_ASSIGNMENTS_INCOMPLETE" in [w["message_code"] for w in collector._ctx.report.entries("warn")]
 
 
 # ---------------------------------------------------------------------------

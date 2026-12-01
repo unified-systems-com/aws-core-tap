@@ -42,6 +42,7 @@ from tap_cares.tests.fakes import fake_config
 
 from . import test_boto3_collector_slice as slice_tests
 from .test_ecs_images import _stubbed_walk, _task
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 _REGION = "us-east-1"
 _ACCOUNT = "111122223333"
@@ -477,8 +478,8 @@ def _run():
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
-    assert collector.results["error"] == []
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
     return collector
 
 
@@ -549,19 +550,19 @@ class TestImportedThroughCore:
 
         monkeypatch.setattr(slice_tests._CannedClient, "describe_task_definition", describe_task_definition, raising=False)
         submitted: list[dict[str, Any]] = []
-        real_submit = Boto3Collector.submit_grift
+        real_submit = Boto3Collector._submit
 
         def _capture(self, document, **kwargs):
             submitted.append(json.loads(json.dumps(document, default=str)))
             return real_submit(self, document, **kwargs)
 
-        monkeypatch.setattr(Boto3Collector, "submit_grift", _capture)
+        monkeypatch.setattr(Boto3Collector, "_submit", _capture)
         collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-        collector.run()
+        run_with_context(collector)
         stub.assert_no_pending_responses()
         stub.deactivate()
 
-        (error,) = collector.results["error"]
+        (error,) = collector._ctx.report.entries("error")
         assert error["message_code"] == "ECS_TASK_DEFINITION_NOT_DESCRIBED"
         assert error["message_data"] == {
             "region": _REGION,
