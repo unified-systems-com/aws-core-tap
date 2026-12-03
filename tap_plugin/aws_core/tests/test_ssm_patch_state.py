@@ -18,7 +18,6 @@ import jsonschema
 import pytest
 from botocore.exceptions import ClientError
 from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
-from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
 from tap_plugin.aws_core.collectors.boto3_collector import ssm_patch
 from tap_plugin.aws_core.collectors.boto3_collector.authority import COMPLETE, EDGE_READS, FAILED, PARTIAL
 from tap_plugin.aws_core.collectors.boto3_collector.batch import node_envelope
@@ -35,6 +34,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.projection import project_it
 from tap_plugin.aws_core.collectors.boto3_collector.source import iter_source
 from tap_plugin.aws_core.tests.grid_keys import edge_between, find_node_id, node_id
 from tap_plugin.aws_core.tests.run_context_support import run_with_context
+from tap_plugin.aws_core.tests.runconfig_support import install
 
 ACCOUNT = "111122223333"
 REGION = "us-gov-west-1"
@@ -699,7 +699,7 @@ def _stub_ssm(monkeypatch):
         def client(self, service: str, **_kwargs: object) -> Any:
             return {"ssm": ssm, "sts": sts}.get(service, _Empty())
 
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
+    install(monkeypatch, secret)
     # A new session per run, as a real run builds one: the SSM walk is shared within a run, never across two.
     monkeypatch.setattr(collector_mod, "build_session", lambda _data: _FakeSession())
     monkeypatch.setattr(
@@ -714,7 +714,7 @@ def _stub_ssm(monkeypatch):
 def test_a_collector_run_lands_the_instances_patches_and_compliance_on_the_grid(_stub_ssm) -> None:
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    from tap_cares.tests.fakes import fake_config
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config
     from tap_grid.services import get_node
 
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
@@ -757,7 +757,7 @@ def test_a_closed_gap_is_a_complete_surface_absence_and_its_edge_is_proposed_for
     from tap_plugin.aws_core.collectors.boto3_collector import authority
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    from tap_cares.tests.fakes import fake_config
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config
     from tap_grid.batch import create_batch
     from tap_grid.caller_context import CallerContext, get_caller_context, set_caller_context
     from tap_grid.models import BatchEvent, BatchEventType
@@ -812,7 +812,7 @@ def test_an_instance_whose_patch_state_is_gone_keeps_its_edges(_stub_ssm) -> Non
     from tap_plugin.aws_core.collectors.boto3_collector import authority
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    from tap_cares.tests.fakes import fake_config
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config
     from tap_grid.batch import create_batch
     from tap_grid.caller_context import CallerContext, get_caller_context, set_caller_context
     from tap_grid.models import BatchEvent, BatchEventType

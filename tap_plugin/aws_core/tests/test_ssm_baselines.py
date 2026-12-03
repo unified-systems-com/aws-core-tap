@@ -265,7 +265,7 @@ def test_every_projected_payload_passes_the_create_schema() -> None:
 def test_a_collector_run_lands_the_baselines_defaults_and_groups(_stub_ssm, monkeypatch) -> None:  # noqa: F811
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    from tap_cares.tests.fakes import fake_config
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config
     from tap_grid.services import get_node
 
     groups, canned = _Ssm().groups, _stub_ssm.pages

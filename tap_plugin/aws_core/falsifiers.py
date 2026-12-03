@@ -134,14 +134,15 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 from tap_plugin.aws_core.collectors.boto3_collector.credentials import (
+    CredentialError,
     assume_role_session,
     base_creds,
     build_session,
     caller_account_id,
     is_assumed_role,
-    resolve_aws_secret,
     resolve_partition,
     resolve_regions,
+    resolve_run,
 )
 from tap_plugin.aws_core.collectors.boto3_collector.iam_trust import account_of_iam_arn, iam_endpoint_region
 from tap_plugin.aws_core.collectors.boto3_collector.organizations import (
@@ -190,31 +191,56 @@ _STS_TIMEOUT_SECONDS = 10
 NOT_FOUND_DETAIL = "the AWS API reports no such resource at this id"
 
 
-def _default_session() -> tuple[ProbeSession, str]:
-    """The collector's own credential, resolved from the secret store, and the AWS account it
-    resolves to (via STS ``GetCallerIdentity`` — the same call ``Boto3Collector.run()`` makes
-    before any resource read).
+def run_configuration_of(batch_id: str) -> tuple[dict[str, Any], str]:
+    """The settings and ``secret_ref`` of the run configuration revision the run being reconciled used.
+
+    A falsifier is handed the run's lifecycle batch (``FalsifyContext.batch_id``), and core stamps that batch with the
+    revision the run read (``metadata.run_configuration.history_id``, req-tap-cares-runconfig-traceability-2). The
+    falsifier probes with exactly that revision's envelope and regions: the account the run observed, never another
+    configuration's and never the configuration as edited since. Raises ``CredentialError`` when the batch records no
+    revision or the revision cannot be read, which ``batch_falsify`` answers as ``UNDETERMINED(errored)``.
+    """
+    from tap_cares.models import RunConfiguration
+
+    from tap_grid.models import Batch
+
+    metadata = Batch.objects.filter(entity_id=batch_id).values_list("metadata", flat=True).first() or {}
+    history_id = (metadata.get("run_configuration") or {}).get("history_id")
+    if history_id is None:
+        raise CredentialError(f"lifecycle batch {batch_id} records no run configuration revision")
+    row = RunConfiguration.history.model.objects.filter(history_id=history_id).values("settings", "secret_ref").first()
+    if row is None:
+        raise CredentialError(f"run configuration revision {history_id} is not on the grid")
+    return dict(row["settings"] or {}), str(row["secret_ref"] or "")
+
+
+def run_data_of(batch_id: str) -> dict[str, Any]:
+    """The run's envelope data beside its configuration's settings (``credentials.resolve_run``), for ``batch_id``."""
+    settings, secret_ref = run_configuration_of(batch_id)
+    return resolve_run(settings, secret_ref)[1]
+
+
+def _default_session(data: Mapping[str, Any], *, session_name: str) -> tuple[ProbeSession, str]:
+    """The run's own credential and the AWS account it resolves to (via STS ``GetCallerIdentity`` — the same call
+    ``Boto3Collector.run()`` makes before any resource read). ``data`` is :func:`run_data_of` the run.
 
     Both are needed together: the session probes, the account id is what every candidate's
     ``aws.account`` dimension is checked against (this plugin's single-account "reach").
 
     Runs the same ``resolve_partition`` gate ``Boto3Collector.run()`` does (mixed-partition
-    regions, a declared-partition mismatch, an unsupported partition, or — on the assumed-role
-    kind — a ``role_arn`` in a different partition than the regions or a wrong
-    ``expected_account_id``) before this identity ever reaches AWS. A falsifier resolves its
-    own credential independently of any collector run, so a secret edited to something
-    partition-inconsistent between runs must be refused here too, not only at collection time —
-    a raised ``CredentialError`` is caught by ``_AwsFalsifier.batch_falsify`` and answered as
+    regions, an envelope partition the regions disagree with, an unsupported partition, or — on an
+    ``assume_role`` configuration — a ``role_arn`` in a different partition or a wrong
+    ``expected_account_id``) before this identity ever reaches AWS. An envelope replaced with one
+    that is partition-inconsistent since the run must be refused here too, not only at collection
+    time — a raised ``CredentialError`` is caught by ``_AwsFalsifier.batch_falsify`` and answered as
     ``UNDETERMINED(errored)`` for every candidate, the same as any other credential failure.
     """
-    secret = resolve_aws_secret()
-    data = dict(secret.data)
     regions = resolve_regions(data)
     resolve_partition(data, regions)
     if is_assumed_role(data):
         base = build_session(base_creds(data))
         session = assume_role_session(
-            base, data, regions[0], timeout_seconds=_STS_TIMEOUT_SECONDS
+            base, data, regions[0], role_session_name=session_name, timeout_seconds=_STS_TIMEOUT_SECONDS
         )
     else:
         session = build_session(data)
@@ -381,19 +407,19 @@ def _enabled_regions(session: ProbeSession, configured_regions: list[str]) -> li
     return names or list(configured_regions)
 
 
-def _default_region_sweep(session: ProbeSession) -> list[str]:
-    """Production fallback: the account's enabled regions, anchored on the collector's own
-    configured region scope (``credentials.resolve_regions``)."""
-    configured = resolve_regions(dict(resolve_aws_secret().data))
-    return _enabled_regions(session, configured)
+def _default_region_sweep(session: ProbeSession, data: Mapping[str, Any]) -> list[str]:
+    """Production fallback: the account's enabled regions, anchored on the run's configured region scope
+    (``credentials.resolve_regions`` of :func:`run_data_of`)."""
+    return _enabled_regions(session, resolve_regions(data))
 
 
 class _AwsFalsifier(Falsifier):
     """The shared shape: one credential per batch, one verdict per candidate, fail closed.
 
-    ``session``/``account_id`` are injected by tests; at runtime both are resolved from the
-    collector's own secret on the first batch of a run. A credential that cannot be resolved
-    answers ``UNDETERMINED(errored)`` for every candidate rather than raising.
+    ``session``/``account_id`` are injected by tests; at runtime both are resolved on the first
+    batch of a run from the envelope and settings of the configuration revision that run used
+    (:func:`run_configuration_of`). A credential or configuration that cannot be resolved answers
+    ``UNDETERMINED(errored)`` for every candidate rather than raising.
     """
 
     def __init__(
@@ -405,16 +431,26 @@ class _AwsFalsifier(Falsifier):
     ) -> None:
         self._session = session
         self._account_id = account_id
-        self._session_factory = session_factory or _default_session
+        self._session_factory = session_factory or (
+            lambda: _default_session(self._run_data(), session_name=f"tap-aws-core-falsify-{self._batch_id}")
+        )
         #: The fallback for a candidate that records no region (see ``_regions_of``); injected by
         #: tests, the account's enabled regions in production. Cached once per run.
-        self._region_sweep = region_sweep or _default_region_sweep
+        self._region_sweep = region_sweep or (lambda probe: _default_region_sweep(probe, self._run_data()))
+        #: The run's envelope data and configuration settings (:func:`run_data_of`), read once per run.
+        self._run_cache: dict[str, Any] | None = None
         self._sweep_cache: list[str] | None = None
         #: True when this falsifier owns (resolved) its own credential, which is the production
         #: case and the only one where a new run may throw it away and re-resolve — an
         #: injected credential's lifetime belongs to its caller (a test).
         self._owns_session = session is None and account_id is None
         self._batch_id = ""
+
+    def _run_data(self) -> dict[str, Any]:
+        """The configuration revision the run being reconciled used, beside its envelope: read once per run."""
+        if self._run_cache is None:
+            self._run_cache = run_data_of(self._batch_id)
+        return self._run_cache
 
     def _resolve(self) -> tuple[ProbeSession, str]:
         if self._session is None or self._account_id is None:
@@ -430,6 +466,7 @@ class _AwsFalsifier(Falsifier):
             return
         self._batch_id = batch_id
         self._sweep_cache = None
+        self._run_cache = None
         if self._owns_session:
             self._session = None
             self._account_id = None
@@ -834,7 +871,7 @@ class _OrganizationsFalsifier(_AwsFalsifier):
 
     def _region(self) -> str:
         if self._region_name is None:
-            self._region_name = resolve_regions(dict(resolve_aws_secret().data))[0]
+            self._region_name = resolve_regions(self._run_data())[0]
         return self._region_name
 
     def judge(self, session: ProbeSession, account_id: str, candidate: Candidate) -> Verdict:
@@ -2189,7 +2226,7 @@ class _LandingZoneFalsifier(_AwsFalsifier):
         refuses every candidate rather than probe an unchecked region."""
         if self._allowed is None:
             try:
-                self._allowed = list(resolve_regions(dict(resolve_aws_secret().data)))
+                self._allowed = list(resolve_regions(self._run_data()))
             except Exception:  # noqa: BLE001 — no region scope is an answer (UNDETERMINED), not a crash
                 logger.warning("[c4e8] %s: could not resolve the configured region scope", type(self).__name__)
                 self._allowed = []
@@ -2528,7 +2565,7 @@ class AccountAssignmentFalsifier(_LandingZoneFalsifier):
 
     def _organizations_region(self) -> str:
         if self._org_region is None:
-            self._org_region = resolve_regions(dict(resolve_aws_secret().data))[0]
+            self._org_region = resolve_regions(self._run_data())[0]
         return self._org_region
 
     def _expected(self, row: Any, expected_account: str) -> Expected:

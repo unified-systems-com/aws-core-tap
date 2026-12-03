@@ -86,20 +86,19 @@ def _findings(out: Any) -> dict[str, dict[str, Any]]:
 
 @pytest.mark.spec("req-aws-core-ssm-compliance-1")
 def test_the_switch_is_its_own_one_boolean_and_off_unless_true() -> None:
-    import jsonschema
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
+    from tap_plugin.aws_core.collectors.boto3_collector.run_settings import SettingsError, validate_settings
+    from tap_plugin.aws_core.tests.runconfig_support import settings
 
     assert ssm_compliance.OPTION == "ssm_compliance_findings" != compliance.OPTION
     assert not ssm_compliance.enabled({}) and not ssm_compliance.enabled({"ssm_compliance_findings": "true"})
     assert not ssm_compliance.enabled({"inspector_compliance_findings": True}), "Inspector's switch does not turn it on"
     assert ssm_compliance.enabled({"ssm_compliance_findings": True})
     assert not compliance.enabled({"ssm_compliance_findings": True}), "nor does it turn Inspector's on"
-    for schema in (cred.AWS_STATIC_SCHEMA, cred.AWS_ASSUMED_ROLE_SCHEMA):
-        assert schema["properties"]["ssm_compliance_findings"] is cred._FINDINGS_PROPS["ssm_compliance_findings"]
-    static = {"access_key_id": "AKIA", "secret_access_key": "x"}
-    jsonschema.validate({**static, "ssm_compliance_findings": True}, cred.AWS_STATIC_SCHEMA)
-    with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate({**static, "ssm_compliance_findings": "yes"}, cred.AWS_STATIC_SCHEMA)
+    # A required boolean of the run configuration (req-aws-collector-run-configuration): declared every time.
+    validate_settings(settings(ssm_compliance_findings=True))
+    for bad in ("yes", None):
+        with pytest.raises(SettingsError, match="ssm_compliance_findings"):
+            validate_settings(settings(ssm_compliance_findings=bad))
 
 
 # --- the rules ------------------------------------------------------------------------------------------------------
@@ -298,7 +297,7 @@ def _secret(data: dict[str, Any]) -> Any:
 @pytest.mark.spec("req-aws-core-ssm-compliance-1", "req-aws-core-ssm-compliance-2")
 def test_self_test_checks_compliance_core_only_when_the_ssm_switch_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
     from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config, install
 
     monkeypatch.setattr(collector_mod, "caller_account_id", lambda *a, **k: ACCOUNT)
     monkeypatch.setattr(collector_mod, "build_session", lambda _data: object())
@@ -308,8 +307,8 @@ def test_self_test_checks_compliance_core_only_when_the_ssm_switch_is_on(monkeyp
         ({"ssm_compliance_findings": False, "inspector_compliance_findings": True}, False, True),
         ({}, False, False),
     ):
-        monkeypatch.setattr(cred, "resolve_secret", lambda _ref, d=data: _secret(d))
-        codes = {c.code: c for c in collector_mod.Boto3Collector.self_test().checks}
+        install(monkeypatch, _secret(data))
+        codes = {c.code: c for c in collector_mod.Boto3Collector.self_test(fake_config()).checks}
         assert ("SSM_COMPLIANCE_READY" in codes) is ssm_check, data
         assert ("INSPECTOR_COMPLIANCE_READY" in codes) is inspector_check, data
         if ssm_check:
@@ -319,7 +318,7 @@ def test_self_test_checks_compliance_core_only_when_the_ssm_switch_is_on(monkeyp
 def _collector() -> Any:
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    from tap_cares.tests.fakes import fake_config
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
     return with_context(Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())))
 
@@ -343,14 +342,14 @@ def test_a_failed_readiness_at_run_time_is_an_error_not_a_failed_run(monkeypatch
 def test_a_run_with_the_switch_on_collects_everything_and_projects_from_what_it_stored(
     _stub_ssm, monkeypatch: pytest.MonkeyPatch  # noqa: F811 — the fixture imported above
 ) -> None:
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
+    from tap_plugin.aws_core.tests.runconfig_support import install, installed
     from tap_plugin.aws_core.tests.grid_keys import node_id
 
     from tap_cares.secrets.models import Secret
     from tap_grid.services import get_node
 
-    base = cred.resolve_secret(None)
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: Secret(**{**base.__dict__, "data": {**base.data, "ssm_compliance_findings": True}}))
+    base = installed()
+    install(monkeypatch, Secret(**{**base.__dict__, "data": {**base.data, "ssm_compliance_findings": True}}))
     seen: list[str] = []
     monkeypatch.setattr(compliance, "readiness", lambda: seen.append("checked") or "compliance_core is not installed: absent")
     collector = _collector()
@@ -393,12 +392,12 @@ def test_a_run_with_the_switch_off_never_looks_for_compliance_core(_stub_ssm, mo
 
 
 def _switched_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
+    from tap_plugin.aws_core.tests.runconfig_support import install, installed
 
     from tap_cares.secrets.models import Secret
 
-    base = cred.resolve_secret(None)
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: Secret(**{**base.__dict__, "data": {**base.data, "ssm_compliance_findings": True}}))
+    base = installed()
+    install(monkeypatch, Secret(**{**base.__dict__, "data": {**base.data, "ssm_compliance_findings": True}}))
 
 
 def _statuses() -> dict[str, str]:
@@ -474,14 +473,14 @@ def test_a_read_that_is_not_complete_resolves_nothing(_stub_ssm, monkeypatch: py
 def test_a_run_that_did_not_write_the_instances_resolves_nothing(_stub_ssm, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     """A run that left out the managed-instance type still walks SSM for the patch groups, so its walk holds complete
     reads; but they landed no REPORTS_PATCH edge, so they resolve nothing (Q161a). The next full run resolves."""
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
+    from tap_plugin.aws_core.tests.runconfig_support import install, installed
 
     from tap_cares.secrets.models import Secret
 
-    base = cred.resolve_secret(None)
+    base = installed()
 
     def _with(**data: Any) -> None:
-        monkeypatch.setattr(cred, "resolve_secret", lambda _ref: Secret(**{**base.__dict__, "data": {**base.data, "ssm_compliance_findings": True, **data}}))
+        install(monkeypatch, Secret(**{**base.__dict__, "data": {**base.data, "ssm_compliance_findings": True, **data}}))
 
     _with()
     _run_on()

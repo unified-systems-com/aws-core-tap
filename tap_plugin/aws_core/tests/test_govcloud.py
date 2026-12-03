@@ -64,19 +64,19 @@ from tap_plugin.aws_core.tests.grid_dimensions import stamp_dimensions
 from tap_plugin.aws_core.tests.grid_keys import edge_between, node_id
 
 from tap_cares.secrets.models import Secret, SecretRef
-from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.runconfig_support import fake_config
 from tap_plugin.aws_core.tests.run_context_support import run_with_context
+from tap_plugin.aws_core.tests.runconfig_support import install
 
 ACCOUNT = "123456789012"
 GOV_ROLE_ARN = f"arn:aws-us-gov:iam::{ACCOUNT}:role/x"
 GOV_REGION = "us-gov-west-1"
 _STATIC = {"access_key_id": "AKIAGOV", "secret_access_key": "shh"}
-_ASSUMED = {
-    "role_arn": GOV_ROLE_ARN,
-    "external_id": "shared-external-id",
-    "base": dict(_STATIC),
-    "regions_allowed": [GOV_REGION],
-}
+#: A GovCloud envelope of each kind (the credential and its partition).
+_GOV_STATIC = {**_STATIC, "partition": "aws-us-gov"}
+_GOV_ENVELOPE = {"external_id": "shared-external-id", "base": dict(_STATIC), "partition": "aws-us-gov"}
+#: An assume_role run's data: the envelope beside the configuration's role (``run_settings.run_data``).
+_ASSUMED = {**_GOV_ENVELOPE, "role_arn": GOV_ROLE_ARN, "duration_seconds": None, "regions": [GOV_REGION]}
 
 
 def _endpoint(session: boto3.session.Session, service: str, region: str) -> str:
@@ -176,69 +176,78 @@ class TestPartitionHelpers:
 
 class TestGovCloudSecretShape:
     def test_static_secret_accepts_govcloud_shape(self) -> None:
-        jsonschema.validate(
-            {
-                **_STATIC,
-                "regions_allowed": ["us-gov-west-1", "us-gov-east-1"],
-                "partition": "aws-us-gov",
-                "use_fips_endpoint": True,
-                "expected_account_id": ACCOUNT,
-            },
-            cred.AWS_STATIC_SCHEMA,
-        )
+        jsonschema.validate({**_GOV_STATIC, "use_fips_endpoint": True}, cred.AWS_STATIC_SCHEMA)
 
     def test_assumed_role_secret_accepts_govcloud_shape(self) -> None:
-        jsonschema.validate({**_ASSUMED, "partition": "aws-us-gov", "use_fips_endpoint": True}, cred.AWS_ASSUMED_ROLE_SCHEMA)
+        jsonschema.validate({**_GOV_ENVELOPE, "use_fips_endpoint": True}, cred.AWS_ASSUMED_ROLE_SCHEMA)
+
+    def test_govcloud_settings_validate(self) -> None:
+        from tap_plugin.aws_core.collectors.boto3_collector.run_settings import validate_settings
+        from tap_plugin.aws_core.tests.runconfig_support import settings
+
+        validate_settings(
+            settings(
+                ["us-gov-west-1", "us-gov-east-1"],
+                access={"mode": "assume_role", "role_arn": GOV_ROLE_ARN, "duration_seconds": 900},
+                expected_account_id=ACCOUNT,
+            )
+        )
 
     @pytest.mark.parametrize("bad_region", ["gov-west", "US-GOV-WEST-1", "us-gov-west-1-fips", "us_gov_west_1", ""])
     def test_region_names_are_shape_checked(self, bad_region: str) -> None:
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**_STATIC, "region": bad_region}, cred.AWS_STATIC_SCHEMA)
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**_STATIC, "regions_allowed": [bad_region]}, cred.AWS_STATIC_SCHEMA)
+        from tap_plugin.aws_core.collectors.boto3_collector.run_settings import SettingsError, validate_settings
+        from tap_plugin.aws_core.tests.runconfig_support import settings
+
+        with pytest.raises(SettingsError, match="regions"):
+            validate_settings({**settings(), "regions": [bad_region]})
 
     def test_unknown_partition_and_non_boolean_fips_rejected(self) -> None:
         with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**_STATIC, "region": GOV_REGION, "partition": "aws-mars"}, cred.AWS_STATIC_SCHEMA)
+            jsonschema.validate({**_STATIC, "partition": "aws-mars"}, cred.AWS_STATIC_SCHEMA)
         with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({**_STATIC, "region": GOV_REGION, "use_fips_endpoint": "yes"}, cred.AWS_STATIC_SCHEMA)
+            jsonschema.validate({**_GOV_STATIC, "use_fips_endpoint": "yes"}, cred.AWS_STATIC_SCHEMA)
 
     def test_role_arn_must_be_an_iam_role_arn(self) -> None:
+        from tap_plugin.aws_core.collectors.boto3_collector.run_settings import SettingsError, validate_settings
+        from tap_plugin.aws_core.tests.runconfig_support import settings
+
         for bad in ("x", "arn:aws-us-gov:iam::123456789012:user/u", "arn:aws-us-gov:s3:::b"):
-            with pytest.raises(jsonschema.ValidationError):
-                jsonschema.validate({**_ASSUMED, "role_arn": bad}, cred.AWS_ASSUMED_ROLE_SCHEMA)
+            with pytest.raises(SettingsError, match="access"):
+                validate_settings(settings(access={"mode": "assume_role", "role_arn": bad, "duration_seconds": None}))
 
     def test_partition_and_fips_are_shared_by_both_kinds(self) -> None:
-        for prop in ("partition", "use_fips_endpoint", "regions_allowed", "region"):
+        for prop in ("partition", "use_fips_endpoint"):
             assert cred.AWS_STATIC_SCHEMA["properties"][prop] == cred.AWS_ASSUMED_ROLE_SCHEMA["properties"][prop]
 
 
 class TestResolvePartition:
-    def test_derived_from_regions(self) -> None:
-        assert cred.resolve_partition(_STATIC, ["us-gov-west-1", "us-gov-east-1"]) == "aws-us-gov"
-        assert cred.resolve_partition(_STATIC, ["us-east-1", "eu-west-1"]) == "aws"
+    def test_named_by_the_envelope_and_held_by_the_regions(self) -> None:
+        assert cred.resolve_partition(_GOV_STATIC, ["us-gov-west-1", "us-gov-east-1"]) == "aws-us-gov"
+        assert cred.resolve_partition({**_STATIC, "partition": "aws"}, ["us-east-1", "eu-west-1"]) == "aws"
 
     def test_declared_partition_must_agree(self) -> None:
         assert cred.resolve_partition({"partition": "aws-us-gov"}, [GOV_REGION]) == "aws-us-gov"
         with pytest.raises(cred.CredentialError, match="belong to partition"):
             cred.resolve_partition({"partition": "aws"}, [GOV_REGION])
+        with pytest.raises(cred.CredentialError, match="belong to partition"):
+            cred.resolve_partition(_STATIC, [GOV_REGION])  # an envelope that names none never matches
 
     def test_mixed_partitions_refused(self) -> None:
         with pytest.raises(cred.CredentialError, match="spans partitions"):
-            cred.resolve_partition(_STATIC, ["us-east-1", GOV_REGION])
+            cred.resolve_partition(_GOV_STATIC, ["us-east-1", GOV_REGION])
 
-    @pytest.mark.parametrize("region", ["cn-north-1", "us-iso-east-1"])
-    def test_untested_partitions_refused_by_name(self, region: str) -> None:
+    @pytest.mark.parametrize(("region", "partition"), [("cn-north-1", "aws-cn"), ("us-iso-east-1", "aws-iso")])
+    def test_untested_partitions_refused_by_name(self, region: str, partition: str) -> None:
         with pytest.raises(cred.CredentialError, match="not supported"):
-            cred.resolve_partition(_STATIC, [region])
+            cred.resolve_partition({**_STATIC, "partition": partition}, [region])
 
-    def test_role_arn_partition_must_match_regions(self) -> None:
+    def test_role_arn_partition_must_match_the_envelope(self) -> None:
         assert cred.resolve_partition(_ASSUMED, [GOV_REGION]) == "aws-us-gov"
         commercial_role = {**_ASSUMED, "role_arn": f"arn:aws:iam::{ACCOUNT}:role/x"}
         with pytest.raises(cred.CredentialError, match="cannot cross partitions"):
             cred.resolve_partition(commercial_role, [GOV_REGION])
         with pytest.raises(cred.CredentialError, match="cannot cross partitions"):
-            cred.resolve_partition(_ASSUMED, ["us-east-1"])
+            cred.resolve_partition({**_ASSUMED, "partition": "aws"}, ["us-east-1"])
 
     def test_role_account_must_match_expected_account(self) -> None:
         with pytest.raises(cred.CredentialError, match="expected_account_id"):
@@ -250,17 +259,21 @@ class TestResolvePartition:
         # classifier that defaults every unmatched name to commercial would silently accept it
         # rather than failing closed on an unrecognised region.
         with pytest.raises(cred.CredentialError, match="not recognised"):
-            cred.resolve_partition(_STATIC, ["us-gvo-west-1"])
+            cred.resolve_partition(_GOV_STATIC, ["us-gvo-west-1"])
 
     def test_a_region_matching_no_partition_at_all_is_refused(self) -> None:
         with pytest.raises(cred.CredentialError, match="not recognised"):
-            cred.resolve_partition(_STATIC, ["not-a-region-at-all-1"])
+            cred.resolve_partition(_GOV_STATIC, ["not-a-region-at-all-1"])
 
     def test_a_genuine_but_botocore_unlisted_commercial_region_is_accepted(self) -> None:
         # A region botocore doesn't specifically enumerate but that matches the commercial
         # partition's own regionRegex shape is accepted, not rejected — the gate is "does not
         # match ANY partition's shape", not "is in some fixed list of real region names".
-        assert cred.resolve_partition(_STATIC, ["us-east-97"]) == "aws"
+        assert cred.resolve_partition({**_STATIC, "partition": "aws"}, ["us-east-97"]) == "aws"
+
+    def test_the_liveness_region_is_the_envelopes_partition_home(self) -> None:
+        assert cred.liveness_region(_GOV_STATIC) == "us-gov-west-1"
+        assert cred.liveness_region({**_STATIC, "partition": "aws"}) == "us-east-1"
 
 
 # --- endpoints & FIPS (real botocore, no network) ----------------------------------------------
@@ -360,7 +373,7 @@ class TestAssumeRoleOnTheWire:
         base = cred.build_session(data["base"])
         sent = _capture_wire(base, _ASSUME_ROLE_XML)
 
-        session = cred.assume_role_session(base, data, GOV_REGION, timeout_seconds=5)
+        session = cred.assume_role_session(base, data, GOV_REGION, role_session_name="tap-aws-core-run", timeout_seconds=5)
 
         assert len(sent) == 1
         request = sent[0]
@@ -380,7 +393,7 @@ class TestAssumeRoleOnTheWire:
         assert "lambda-fips" in _endpoint(base, "lambda", GOV_REGION)
         sent = _capture_wire(base, _ASSUME_ROLE_XML)
 
-        session = cred.assume_role_session(base, data, GOV_REGION, timeout_seconds=5)
+        session = cred.assume_role_session(base, data, GOV_REGION, role_session_name="tap-aws-core-run", timeout_seconds=5)
 
         assert len(sent) == 1  # the AssumeRole call was made
         assert "lambda-fips" in _endpoint(session, "lambda", GOV_REGION)
@@ -611,16 +624,17 @@ def test_default_falsifier_session_inherits_govcloud_fips(monkeypatch) -> None:
         metadata={},
         source_path=Path("/dev/null"),
     )
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
+    config = install(monkeypatch, secret)
     monkeypatch.setattr(falsifiers, "caller_account_id", lambda *a, **k: ACCOUNT)
-    session, account_id = falsifiers._default_session()
+    data = cred.resolve_run(config.settings, config.secret_ref)[1]
+    session, account_id = falsifiers._default_session(data, session_name="tap-aws-core-falsify-x")
     assert account_id == ACCOUNT
     assert _endpoint(session, "lambda", GOV_REGION) == "https://lambda-fips.us-gov-west-1.amazonaws.com"
 
 
 def test_default_falsifier_session_fails_closed_on_a_partition_mismatch(monkeypatch) -> None:
-    """A falsifier resolves its own credential independently of any collector run, so a secret
-    edited to something partition-inconsistent between runs must be refused here too — this is
+    """A falsifier resolves its own credential from the run's configuration revision, so an envelope
+    replaced with something partition-inconsistent since the run must be refused here too — this is
     the same resolve_partition gate Boto3Collector.run(ctx) applies, exercised through the
     falsifier's own session factory rather than through the collector."""
     from tap_plugin.aws_core import falsifiers
@@ -635,12 +649,13 @@ def test_default_falsifier_session_fails_closed_on_a_partition_mismatch(monkeypa
         metadata={},
         source_path=Path("/dev/null"),
     )
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
+    config = install(monkeypatch, secret)
     called: list[str] = []
     monkeypatch.setattr(falsifiers, "build_session", lambda *a, **k: called.append("build_session"))
     monkeypatch.setattr(falsifiers, "caller_account_id", lambda *a, **k: called.append("caller_account_id"))
+    data = cred.resolve_run(config.settings, config.secret_ref)[1]
     with pytest.raises(cred.CredentialError, match="spans partitions"):
-        falsifiers._default_session()
+        falsifiers._default_session(data, session_name="tap-aws-core-falsify-x")
     assert called == []  # refused before any session was built or any AWS call attempted
 
 
@@ -757,7 +772,7 @@ def _stub_gov(monkeypatch, *, regions: list[str], extra: dict[str, Any] | None =
         metadata={},
         source_path=Path("/dev/null"),
     )
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
+    install(monkeypatch, secret)
     monkeypatch.setattr(collector_mod, "build_session", lambda _data: _GovSession())
     monkeypatch.setattr(collector_mod, "client_factory", lambda _s, _r: (lambda _svc: _GovCannedClient()))
     monkeypatch.setattr(collector_mod, "caller_account_id", lambda *a, **k: ACCOUNT)
@@ -843,7 +858,7 @@ class TestSelfTestReportsPartition:
         from tap_cares.collectors import CollectorReadinessStatus
 
         _stub_gov(monkeypatch, regions=[GOV_REGION])
-        result = Boto3Collector.self_test()
+        result = Boto3Collector.self_test(fake_config())
         assert result.status == CollectorReadinessStatus.READY
         names = {c.code: c for c in result.checks}
         assert "AWS_PARTITION" in names
@@ -856,12 +871,12 @@ class TestSelfTestReportsPartition:
             ref=SecretRef(scope="aws_core", key="boto_collector"),
             kind="aws_assumed_role",
             description="t",
-            data={**_ASSUMED, "role_arn": f"arn:aws:iam::{ACCOUNT}:role/x"},
+            data={**_GOV_ENVELOPE, "role_arn": f"arn:aws:iam::{ACCOUNT}:role/x", "regions_allowed": [GOV_REGION]},
             metadata={},
             source_path=Path("/dev/null"),
         )
-        monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
-        result = Boto3Collector.self_test()
+        install(monkeypatch, secret)
+        result = Boto3Collector.self_test(fake_config())
         assert result.status == CollectorReadinessStatus.MISCONFIGURED
         assert not result.runnable
 

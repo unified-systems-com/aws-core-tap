@@ -79,14 +79,16 @@ deleting the stack / `terraform destroy`.
 
 The stack/apply **Outputs**:
 
-- `RoleArn` → `data.role_arn`
-- `AccountId` → `data.expected_account_id`
-- plus the **region(s)** the service runs in → `data.region` / `data.regions_allowed`
+- `RoleArn` → the run configuration's `access.role_arn`
+- `AccountId` → the run configuration's `expected_account_id`
+- plus the **region(s)** the service runs in → the run configuration's `regions`
 
-## Wire it into the collector secret
+## Wire it into the collector secret and a run configuration
 
-Drop `boto_collector.secret.json` under `TAP_SECRETS_ROOT` (scope `aws_core`,
-key `boto_collector`), kind `aws_assumed_role`:
+The envelope holds the credential and what a liveness check needs; everything a run
+does once authenticated is a setting of the collector's run configuration
+(`req-aws-collector-run-configuration`). Drop `boto_collector.secret.json` under
+`TAP_SECRETS_ROOT` (scope `aws_core`, key `boto_collector`), kind `aws_assumed_role`:
 
 ```json
 {
@@ -95,21 +97,40 @@ key `boto_collector`), kind `aws_assumed_role`:
   "kind": "aws_assumed_role",
   "description": "Cross-account read-only role for the partner's running app.",
   "data": {
-    "role_arn": "arn:aws:iam::<PARTNER_ACCOUNT_ID>:role/TapAwsCoreCollectorReadOnly",
     "external_id": "<the External ID you generated>",
-    "expected_account_id": "<PARTNER_ACCOUNT_ID>",
     "base": {
       "access_key_id": "<collector principal access key>",
       "secret_access_key": "<collector principal secret key>"
     },
-    "regions_allowed": ["us-east-1"]
+    "partition": "aws"
   }
 }
 ```
 
-`manage.py collector selftest` (or the collector's self-test) then proves the
-whole chain: it assumes the role, calls `GetCallerIdentity`, and asserts the
-landed account equals `expected_account_id`.
+and create a run configuration of `aws_core:boto3` whose `secret_ref` is
+`aws_core:boto_collector` (the editor, the API, or a boot profile `configurations`
+entry), with these settings:
+
+```json
+{
+  "regions": ["us-east-1"],
+  "access": {"mode": "assume_role", "role_arn": "arn:aws:iam::<PARTNER_ACCOUNT_ID>:role/TapAwsCoreCollectorReadOnly", "duration_seconds": null},
+  "expected_account_id": "<PARTNER_ACCOUNT_ID>",
+  "include_types": null,
+  "exclude_types": null,
+  "accounts_allowed": null,
+  "findings_max_per_region": null,
+  "findings_read_budget_seconds": null,
+  "inspector_finding_types": null,
+  "inspector_compliance_findings": false,
+  "ssm_compliance_findings": false,
+  "generate_credential_report": false
+}
+```
+
+The configuration's self-test then proves the whole chain: it assumes the role,
+calls `GetCallerIdentity`, and asserts the landed account equals
+`expected_account_id`.
 
 > Never commit a real `*.secret.json`. Secret material (base keys, External ID)
 > is redacted in all collector logs and errors.

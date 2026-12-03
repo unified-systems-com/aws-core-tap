@@ -26,6 +26,8 @@ from tap_cares.exceptions import SecretNotFoundError
 from tap_cares.registry import collector_registry
 from tap_cares.secrets.models import Secret, SecretRef
 
+from .runconfig_support import SECRET_REF, fake_config, settings
+
 _REF = SecretRef(scope="aws_core", key="boto_collector")
 
 
@@ -43,49 +45,45 @@ def _secret(kind: str, data: dict) -> Secret:
 _GOOD_DATA = {
     "access_key_id": "AKIA",
     "secret_access_key": "shh",
-    "regions_allowed": ["us-east-1", "us-west-2"],
+    "partition": "aws",
 }
 
 
 class TestAwsStaticSchema:
     def test_accepts_minimal_and_full(self):
-        jsonschema.validate({"access_key_id": "a", "secret_access_key": "b"}, AWS_STATIC_SCHEMA)
+        jsonschema.validate({"access_key_id": "a", "secret_access_key": "b", "partition": "aws"}, AWS_STATIC_SCHEMA)
         jsonschema.validate(
             {
                 "access_key_id": "a",
                 "secret_access_key": "b",
                 "session_token": "t",
-                "region": "us-east-1",
-                "regions_allowed": ["us-east-1"],
+                "partition": "aws-us-gov",
+                "use_fips_endpoint": True,
             },
             AWS_STATIC_SCHEMA,
         )
 
     def test_rejects_missing_required(self):
         with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate({"access_key_id": "a"}, AWS_STATIC_SCHEMA)
+            jsonschema.validate({"access_key_id": "a", "partition": "aws"}, AWS_STATIC_SCHEMA)
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({"access_key_id": "a", "secret_access_key": "b"}, AWS_STATIC_SCHEMA)
 
-    def test_rejects_unknown_key_and_empty_regions(self):
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate(
-                {"access_key_id": "a", "secret_access_key": "b", "role_arn": "x"},
-                AWS_STATIC_SCHEMA,
-            )
-        with pytest.raises(jsonschema.ValidationError):
-            jsonschema.validate(
-                {"access_key_id": "a", "secret_access_key": "b", "regions_allowed": []},
-                AWS_STATIC_SCHEMA,
-            )
+    def test_rejects_unknown_key_and_moved_settings(self):
+        for extra in ({"role_arn": "x"}, {"regions_allowed": ["us-east-1"]}, {"region": "us-east-1"}, {"colour": "x"}):
+            with pytest.raises(jsonschema.ValidationError):
+                jsonschema.validate({**_GOOD_DATA, **extra}, AWS_STATIC_SCHEMA)
 
 
 class TestResolveRegions:
-    def test_regions_list_wins(self):
-        assert resolve_regions({"regions_allowed": ["a", "b"], "region": "c"}) == ["a", "b"]
+    def test_the_configured_list(self):
+        assert resolve_regions({"regions": ["a", "b"]}) == ["a", "b"]
 
-    def test_falls_back_to_singular_region(self):
-        assert resolve_regions({"region": "us-east-1"}) == ["us-east-1"]
+    def test_no_fallback_to_the_old_envelope_keys(self):
+        with pytest.raises(CredentialError, match="no region"):
+            resolve_regions({"regions_allowed": ["a"], "region": "c"})
 
-    def test_neither_raises(self):
+    def test_none_raises(self):
         with pytest.raises(CredentialError, match="no region"):
             resolve_regions({})
 
@@ -96,10 +94,15 @@ class TestCollectorShape:
         assert not inspect.isabstract(Boto3Collector)
         assert callable(Boto3Collector.run)
         assert callable(Boto3Collector.self_test)
+        assert list(inspect.signature(Boto3Collector.self_test).parameters) == ["config"]
 
     def test_registered_dual_existence(self):
         # apps.py ready() registered it during Django setup.
         assert collector_registry.get("boto3", scope="aws_core") is Boto3Collector
+
+
+def _config():
+    return fake_config(settings=settings(["us-east-1", "us-west-2"]), secret_ref=SECRET_REF)
 
 
 class TestSelfTest:
@@ -108,20 +111,20 @@ class TestSelfTest:
             raise SecretNotFoundError("no secret registered")
 
         monkeypatch.setattr(cred, "resolve_secret", _raise)
-        result = Boto3Collector.self_test()
+        result = Boto3Collector.self_test(_config())
         assert result.status == CollectorReadinessStatus.UNCONFIGURED
         assert not result.runnable
 
     def test_wrong_kind_is_misconfigured(self, monkeypatch):
         monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret("other_kind", _GOOD_DATA))
-        result = Boto3Collector.self_test()
+        result = Boto3Collector.self_test(_config())
         assert result.status == CollectorReadinessStatus.MISCONFIGURED
 
     def test_schema_invalid_is_misconfigured(self, monkeypatch):
         monkeypatch.setattr(
             cred, "resolve_secret", lambda _ref: _secret("aws_static_access_key", {"access_key_id": "a"})
         )
-        result = Boto3Collector.self_test()
+        result = Boto3Collector.self_test(_config())
         assert result.status == CollectorReadinessStatus.MISCONFIGURED
 
     def test_reachable_is_ready(self, monkeypatch):
@@ -130,7 +133,7 @@ class TestSelfTest:
             "tap_plugin.aws_core.collectors.boto3_collector.collector.caller_account_id",
             lambda *a, **k: "123456789012",
         )
-        result = Boto3Collector.self_test()
+        result = Boto3Collector.self_test(_config())
         assert result.status == CollectorReadinessStatus.READY
         assert result.runnable
 
@@ -143,6 +146,6 @@ class TestSelfTest:
             raise NoCredentialsError()
 
         monkeypatch.setattr("tap_plugin.aws_core.collectors.boto3_collector.collector.caller_account_id", _boom)
-        result = Boto3Collector.self_test()
+        result = Boto3Collector.self_test(_config())
         assert result.status == CollectorReadinessStatus.ERROR
         assert not result.runnable

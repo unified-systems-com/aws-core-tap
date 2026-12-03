@@ -212,16 +212,14 @@ def test_the_option_is_off_unless_true() -> None:
 
 
 @pytest.mark.spec("req-aws-core-secret-inspector-compliance-2")
-def test_the_option_is_one_boolean_on_both_kinds() -> None:
-    import jsonschema
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
+def test_the_option_is_one_required_boolean_of_the_run_configuration() -> None:
+    from tap_plugin.aws_core.collectors.boto3_collector.run_settings import SettingsError, validate_settings
+    from tap_plugin.aws_core.tests.runconfig_support import settings
 
-    for schema in (cred.AWS_STATIC_SCHEMA, cred.AWS_ASSUMED_ROLE_SCHEMA):
-        assert schema["properties"]["inspector_compliance_findings"] is cred._FINDINGS_PROPS["inspector_compliance_findings"]
-    static = {"access_key_id": "AKIA", "secret_access_key": "x"}
-    jsonschema.validate({**static, "inspector_compliance_findings": True}, cred.AWS_STATIC_SCHEMA)
-    with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate({**static, "inspector_compliance_findings": "yes"}, cred.AWS_STATIC_SCHEMA)
+    validate_settings(settings(inspector_compliance_findings=True))
+    for bad in ("yes", None):
+        with pytest.raises(SettingsError, match="inspector_compliance_findings"):
+            validate_settings(settings(inspector_compliance_findings=bad))
 
 
 # --- the dependency, as declared --------------------------------------------------------------------------------------
@@ -268,7 +266,7 @@ def test_readiness_passes_on_compliance_core_and_names_a_missing_edge_property(m
 @pytest.mark.spec("req-aws-landing-zone-inspector-compliance-3")
 def test_self_test_fails_when_the_option_is_on_and_compliance_core_is_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config, install
 
     from tap_cares.secrets.models import Secret, SecretRef
 
@@ -286,8 +284,8 @@ def test_self_test_fails_when_the_option_is_on_and_compliance_core_is_not_ready(
     monkeypatch.setattr(collector_mod, "build_session", lambda _data: object())
     monkeypatch.setattr(compliance, "readiness", lambda: "compliance_core is not installed: absent")
     for option, failing in ((True, True), (False, False)):
-        monkeypatch.setattr(cred, "resolve_secret", lambda _ref, o=option: secret(o))
-        result = collector_mod.Boto3Collector.self_test()
+        install(monkeypatch, secret(option))
+        result = collector_mod.Boto3Collector.self_test(fake_config())
         codes = {c.code: c for c in result.checks}
         assert ("INSPECTOR_COMPLIANCE_READY" in codes) is option
         if failing:
@@ -300,7 +298,7 @@ def test_self_test_fails_when_the_option_is_on_and_compliance_core_is_not_ready(
 def _collector() -> Any:
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
-    from tap_cares.tests.fakes import fake_config
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
     return with_context(Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())))
 

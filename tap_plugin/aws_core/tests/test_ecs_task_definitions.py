@@ -38,7 +38,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.transforms import (
 )
 from tap_plugin.aws_core.tests.grid_keys import find_node_id, live_edges, node_id
 
-from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
 from . import test_boto3_collector_slice as slice_tests
 from .test_ecs_images import _stubbed_walk, _task

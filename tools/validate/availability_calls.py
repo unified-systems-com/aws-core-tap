@@ -55,7 +55,7 @@ def _call(session, entry, region, fips):
 
 
 def main(matrix_services):
-    secret = cred.resolve_secret(collector_mod.AWS_SECRET_REF)
+    secret = cred.resolve_aws_secret(cred.secret_ref_of(__import__("os").environ["AWS_CORE_SECRET_REF"]))
     session = collector_mod.build_session(secret.data)
     readguard.install(session)
     entries = _probe_entries(set(matrix_services))

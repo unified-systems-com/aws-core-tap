@@ -40,7 +40,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.organizations import (
     collect_organization,
 )
 
-from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
 from .test_boto3_collector_slice import _stub_aws  # noqa: F401 (fixture)
 from .test_organizations import DIMENSIONS, ORG_ID, ROOT_ID, FakeOrganizations, _basic_org

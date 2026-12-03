@@ -40,7 +40,7 @@ from tap_plugin.aws_core.tests.grid_keys import find_node_id, live_edges, node_i
 from tap_plugin.computing_core.key_dimensions import HOST_TYPE as HOST_TYPE_DIMENSION
 from tap_plugin.computing_core.key_dimensions import HOST_TYPE_ENTRY, HOST_TYPES, OCI_DIGEST
 
-from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
 from . import test_boto3_collector_slice as slice_tests
 from tap_plugin.aws_core.tests.run_context_support import run_with_context

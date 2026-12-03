@@ -3,7 +3,7 @@
 Spec: plugins/aws_core/specs/spec-aws-core-secrets.md
 (req-aws-core-secret-aws-static / req-aws-core-secret-aws-assumed-role) and
 plugins/aws_core/specs/spec-aws-core-collector-v0.md
-(req-aws-collector-credentials / req-aws-collector-regions).
+(req-aws-collector-credentials / req-aws-collector-regions / req-aws-collector-run-configuration).
 
 ``aws_core`` owns the ``data`` shape of both AWS credential kinds and validates
 them consumer-side; ``tap_cares`` owns only the secrets *mechanics*
@@ -16,22 +16,21 @@ them consumer-side; ``tap_cares`` owns only the secrets *mechanics*
   short-lived credentials back the working session. This is how the collector
   reaches a running service in an AWS account we do not own.
 
-Region scope is operator-owned and carried on the secret (identically for both
-kinds): a non-empty ``data.regions_allowed`` scopes regional collection to
-exactly those regions; absent, the singular ``data.region`` is the sole region;
-with neither, the run fails visibly.
-
-The optional ``data.expected_account_id`` is likewise carried by both kinds: if
-set, the account resolved by ``GetCallerIdentity`` must equal it or the run fails
-visibly (``req-aws-core-secret-aws-static-5`` /
-``req-aws-core-secret-aws-assumed-role-4``). On the cross-account kind it catches
-a role that landed in the wrong account; on the static kind it catches the more
-ordinary mistake of keys belonging to a different account than the operator
-thought — the failure mode that otherwise collects a *real but wrong* system and
-looks entirely successful while doing it.
+**The envelope holds the credential and what a liveness check needs, nothing else**
+(``req-tap-cares-runconfig-credential``, the destination rule). For AWS that is the
+credential itself, its ``partition`` (required: the STS that can authenticate it, since a
+GovCloud key is unknown to commercial STS and the reverse) and ``use_fips_endpoint`` (which
+host the call goes to); for the assumed-role kind also the External ID, which is the
+credential half of the confused-deputy guard and is never logged. Everything a run does
+once authenticated is in the boto3 collector's run configuration (``run_settings``): the
+regions, the role to assume, the expected account, the selection, the findings trims, the
+compliance projections and credential-report generation. An envelope that still carries
+one of those keys is refused by name (:data:`MOVED_TO_CONFIGURATION`), never read and never
+ignored.
 
 The collector never reads credential files directly — credentials resolve
-through the ``tap_cares`` secrets subsystem.
+through the ``tap_cares`` secrets subsystem, at the ``secret_ref`` the run's
+configuration names.
 """
 
 from __future__ import annotations
@@ -48,94 +47,56 @@ from tap_cares.secrets import SecretRef, require_secret_kind, resolve_secret
 from tap_cares.secrets.models import Secret
 
 from .partition import (
-    PARTITION_RE,
-    REGION_NAME_PATTERN,
     SUPPORTED_PARTITIONS,
+    home_region,
     known_region,
     parse_arn,
     partition_of_region,
 )
-from .selection import ACCOUNT_REFERENCE_PATTERN, TYPE_PATTERN, SelectionError, parse_selection
+from .run_settings import SettingsError, run_data
 
-# The well-known SecretRef for the AWS collector. v0 has no per-instance
-# config (CollectorConfig carries only entity ids), so the key is a constant;
-# the operator drops ``aws_core/boto_collector.secret.json`` under TAP_SECRETS_ROOT
-# (no plugin config in core infra — operator-owned, off-grid). `scope` names the
-# consuming plugin's slug, not the credential provider
-# (req-tap-cares-secrets-consumer-scoping).
-AWS_SECRET_REF = SecretRef(scope="aws_core", key="boto_collector")
 AWS_SECRET_KIND = "aws_static_access_key"
 AWS_ASSUMED_ROLE_KIND = "aws_assumed_role"
 
-# Region scope is shared by both kinds; kept as one fragment so the two schemas
-# cannot drift.
+# What a liveness check needs to reach the right STS, shared by both kinds so the two schemas cannot drift.
 #
-# GovCloud (req-aws-collector-partition): region names are shape-checked (a typo fails at
-# validation, not as a mid-run EndpointConnectionError); ``partition`` is OPTIONAL and, when
-# given, must agree with the regions (it is derived from them otherwise — see
-# ``resolve_partition``); ``use_fips_endpoint`` is a tri-state (true / false / absent =
-# defer to ``AWS_USE_FIPS_ENDPOINT`` and the shared AWS config, botocore's own resolution).
-_REGION_SCOPE_PROPS: dict[str, Any] = {
-    "region": {"type": "string", "pattern": REGION_NAME_PATTERN},
-    "regions_allowed": {
-        "type": "array",
-        "minItems": 1,
-        "items": {"type": "string", "pattern": REGION_NAME_PATTERN},
-    },
+# GovCloud (req-aws-collector-partition): ``partition`` is REQUIRED — a credential lives in exactly one partition, and
+# only that partition's STS can say whether it authenticates; the run's regions must all be in it. ``use_fips_endpoint``
+# is a tri-state (true / false / absent = defer to ``AWS_USE_FIPS_ENDPOINT`` and the shared AWS config, botocore's own
+# resolution).
+_ENDPOINT_PROPS: dict[str, Any] = {
     "partition": {"type": "string", "enum": list(SUPPORTED_PARTITIONS)},
     "use_fips_endpoint": {"type": "boolean"},
 }
 
-# Assert-on-land is shared by both kinds, for the same reason region scope is:
-# `account_mismatch_error` reads `data['expected_account_id']` without consulting
-# the kind, and both call sites invoke it unconditionally. Kept as one fragment so
-# the two schemas cannot drift into disagreeing about a check that is already
-# uniform in the code.
-_EXPECTED_ACCOUNT_PROPS: dict[str, Any] = {
-    # 12-digit target account; enables the assert-on-land check.
-    "expected_account_id": {"type": "string", "pattern": "^[0-9]{12}$"},
-}
+#: Keys the envelope carried before the run configuration existed. Each is a run setting now (``run_settings``), or is
+#: gone (``role_session_name``: every AssumeRole names its run; ``retire_within_selection``: no setting until core
+#: honours it). An envelope carrying one is refused, naming it: reading it would be a silent second source, and
+#: ignoring it would run with a setting the operator believes is in force.
+MOVED_TO_CONFIGURATION: tuple[str, ...] = (
+    "region",
+    "regions_allowed",
+    "expected_account_id",
+    "role_arn",
+    "role_session_name",
+    "duration_seconds",
+    "include_types",
+    "exclude_types",
+    "accounts_allowed",
+    "retire_within_selection",
+    "findings_max_per_region",
+    "findings_read_budget_seconds",
+    "inspector_compliance_findings",
+    "ssm_compliance_findings",
+    "inspector_finding_types",
+    "generate_credential_report",
+)
 
-# Collection selection is scope, not credential, and is shared by both kinds for the same reason region scope is
-# (req-aws-core-secret-selection-2): one fragment, so the two schemas cannot drift. The grammar and the checks the schema
-# cannot express (an ARN's partition, a contradiction with `expected_account_id`, the retire flag) live in
-# `selection.parse_selection`, which `resolve_aws_secret` runs on every resolved secret.
-_SELECTION_PROPS: dict[str, Any] = {
-    "include_types": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": TYPE_PATTERN}},
-    "exclude_types": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": TYPE_PATTERN}},
-    "accounts_allowed": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": ACCOUNT_REFERENCE_PATTERN}},
-    # Refused when true until core honours it (req-aws-collector-selection-13); `parse_selection` says why.
-    "retire_within_selection": {"type": "boolean"},
-}
-
-# The findings settings (req-aws-core-secret-findings-settings): scope, not credential, shared by both kinds for the
-# same reason the selection keys are. Every key is optional and trims; absent, the findings readers read everything.
-_FINDINGS_PROPS: dict[str, Any] = {
-    # The most findings one service writes per region per run; absent means no limit.
-    "findings_max_per_region": {"type": "integer", "minimum": 1},
-    # Each findings read stops at its next page once it has run this long; absent means no budget.
-    "findings_read_budget_seconds": {"type": "integer", "minimum": 1},
-    # Write compliance_core findings from the stored Inspector rows (req-aws-landing-zone-inspector-compliance); absent or
-    # false: nothing is written into compliance_core and it is not looked for.
-    "inspector_compliance_findings": {"type": "boolean"},
-    # Write compliance_core findings and vulnerability links from the stored SSM patch state (req-aws-core-ssm-compliance);
-    # its own switch (Q141c). Absent or false: nothing is written into compliance_core and it is not looked for.
-    "ssm_compliance_findings": {"type": "boolean"},
-    # The Inspector finding types a run reads; absent means every type (ruling Q124a).
-    "inspector_finding_types": {
-        "type": "array",
-        "minItems": 1,
-        "uniqueItems": True,
-        "items": {"type": "string", "enum": ["PACKAGE_VULNERABILITY", "CODE_VULNERABILITY", "NETWORK_REACHABILITY"]},
-    },
-}
-
-# The credential report setting (req-aws-core-secret-credential-report, ruling Q143a 2026-11-23): scope, not credential,
-# shared by both kinds for the same reason the findings keys are. Absent or false (the default): the run reads an
-# existing report only. True: the run first calls iam:GenerateCredentialReport, the one call aws_core makes that changes
-# state in the account (it makes AWS build a new report), and the operator attaches the gated policy that grants it.
-_CREDENTIAL_REPORT_PROPS: dict[str, Any] = {
-    "generate_credential_report": {"type": "boolean"},
+# Each moved key is named in the schema as one no value satisfies, so the kind's own validation (``require_secret_kind``,
+# core's at run start included) refuses it at that key's path rather than as an anonymous extra property.
+_MOVED_PROPS: dict[str, Any] = {
+    key: {"description": "A run setting: set it in the boto3 collector's run configuration, not the envelope.", "not": {}}
+    for key in MOVED_TO_CONFIGURATION
 }
 
 # The static-credential fragment: reused verbatim as the `aws_assumed_role`
@@ -147,36 +108,31 @@ _STATIC_CREDS_PROPS: dict[str, Any] = {
 }
 
 # aws_core owns this schema for the kind's `data` (req-aws-core-secret-aws-static-2).
-# Strict: `data` is exactly credentials + region scope + the optional account
-# assertion; operator metadata belongs in the secret's separate `metadata`, not here.
+# Strict: `data` is exactly the credential and its endpoint; operator metadata belongs in
+# the secret's separate `metadata`, and run settings in the run configuration.
 AWS_STATIC_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["access_key_id", "secret_access_key"],
+    "required": ["access_key_id", "secret_access_key", "partition"],
     "properties": {
         **_STATIC_CREDS_PROPS,
-        **_REGION_SCOPE_PROPS,
-        **_EXPECTED_ACCOUNT_PROPS,
-        **_SELECTION_PROPS,
-        **_FINDINGS_PROPS,
-        **_CREDENTIAL_REPORT_PROPS,
+        **_ENDPOINT_PROPS,
+        **_MOVED_PROPS,
     },
 }
 
 # aws_core owns this schema for the cross-account kind's `data`
 # (req-aws-core-secret-aws-assumed-role). `external_id` is REQUIRED — the target
 # role's trust policy demands it, and we never call AssumeRole without the
-# confused-deputy guard (req-aws-core-secret-aws-assumed-role-2).
+# confused-deputy guard (req-aws-core-secret-aws-assumed-role-2). The role itself
+# is the run configuration's `access.role_arn`.
 AWS_ASSUMED_ROLE_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": ["role_arn", "external_id", "base"],
+    "required": ["external_id", "base", "partition"],
     "properties": {
-        # An IAM role ARN of any partition; ``resolve_partition`` then checks it against the
-        # region scope (a commercial role ARN with GovCloud regions cannot work).
-        "role_arn": {"type": "string", "pattern": rf"^arn:{PARTITION_RE}:iam::[0-9]{{12}}:role/.+$"},
         "external_id": {"type": "string", "minLength": 1},
         "base": {
             "type": "object",
@@ -184,71 +140,81 @@ AWS_ASSUMED_ROLE_SCHEMA: dict[str, Any] = {
             "required": ["access_key_id", "secret_access_key"],
             "properties": dict(_STATIC_CREDS_PROPS),
         },
-        **_EXPECTED_ACCOUNT_PROPS,
-        # STS RoleSessionName grammar: [\w+=,.@-]{2,64}.
-        "role_session_name": {
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 64,
-            "pattern": r"^[\w+=,.@-]+$",
-        },
-        # AssumeRole DurationSeconds bounds (15 min .. 12 h).
-        "duration_seconds": {"type": "integer", "minimum": 900, "maximum": 43200},
-        **_REGION_SCOPE_PROPS,
-        **_SELECTION_PROPS,
-        **_FINDINGS_PROPS,
-        **_CREDENTIAL_REPORT_PROPS,
+        **_ENDPOINT_PROPS,
+        **_MOVED_PROPS,
     },
 }
 
 # Kind → consumer-owned `data` schema. The one place the collector enumerates
-# which AWS credential kinds it accepts.
-_KIND_SCHEMAS: dict[str, dict[str, Any]] = {
+# which AWS credential kinds it accepts; the collector declares it to core as its
+# SECRET_KINDS (req-tap-cares-runconfig-credential).
+KIND_SCHEMAS: dict[str, dict[str, Any]] = {
     AWS_SECRET_KIND: AWS_STATIC_SCHEMA,
     AWS_ASSUMED_ROLE_KIND: AWS_ASSUMED_ROLE_SCHEMA,
 }
 
-# Default RoleSessionName when the run supplies none (self-test path, or a
-# secret without `role_session_name`). The collect path overrides this with a
-# run-identifying value (req-aws-core-secret-aws-assumed-role-5).
-DEFAULT_ROLE_SESSION_NAME = "tap-aws-core-collector"
-
 
 class CredentialError(Exception):
-    """The AWS secret is missing region scope or is otherwise unusable."""
+    """The AWS secret, or the run configuration that names it, is unusable. The message names keys, never values."""
 
 
-def resolve_aws_secret(ref: SecretRef = AWS_SECRET_REF) -> Secret:
-    """Resolve and validate the AWS collector secret (either supported kind).
+def resolve_aws_secret(ref: SecretRef) -> Secret:
+    """Resolve and validate an AWS collector envelope (either supported kind).
 
     Dispatches on ``secret.kind``: ``aws_static_access_key`` or
     ``aws_assumed_role``. Each is validated against its ``aws_core``-owned
     schema. Raises ``SecretNotFoundError`` (missing) or ``SecretValidationError``
-    (unsupported/wrong kind / bad ``data`` shape) from the secrets subsystem.
+    (unsupported/wrong kind / bad ``data`` shape / a run setting still in the
+    envelope) from the secrets subsystem.
     """
     secret = resolve_secret(ref)
-    if secret.kind not in _KIND_SCHEMAS:
+    if secret.kind not in KIND_SCHEMAS:
         # Unsupported kind: let the harness raise the canonical redacted error.
         # (Only reachable when kind is neither of ours; this call always raises.)
         require_secret_kind(secret, AWS_SECRET_KIND, data_schema=AWS_STATIC_SCHEMA)
-    require_secret_kind(secret, secret.kind, data_schema=_KIND_SCHEMAS[secret.kind])
-    try:
-        # Grammar, account forms, the contradiction with `expected_account_id`, and the retire flag, where the
-        # operator reads them (req-aws-core-secret-selection-3, -4, -5, -7). The run checks an ARN's partition once
-        # it has one.
-        parse_selection(secret.data)
-    except SelectionError as exc:
-        raise SecretValidationError(f"AWS secret selection is invalid: {exc}") from exc
+    moved = [key for key in MOVED_TO_CONFIGURATION if key in secret.data]
+    if moved:
+        # Said by name before the schema check, which would refuse the first of them only (keys, never values).
+        raise SecretValidationError(
+            f"Secret {secret.ref.qualified!r} (kind {secret.kind!r}) carries {', '.join(moved)}: "
+            "run settings are no longer read from the envelope. Move them to the boto3 collector's run "
+            "configuration and remove them from the envelope (req-aws-collector-run-configuration)."
+        )
+    require_secret_kind(secret, secret.kind, data_schema=KIND_SCHEMAS[secret.kind])
     return secret
 
 
-def is_assumed_role(data: Mapping[str, Any]) -> bool:
-    """True when the resolved secret ``data`` describes a cross-account assume.
+def secret_ref_of(qualified: str) -> SecretRef:
+    """The ``SecretRef`` a run configuration's ``secret_ref`` (``scope:key``) names.
 
-    Presence of ``role_arn`` is the discriminator: the two kinds' schemas are
-    disjoint on it (the static kind forbids it via ``additionalProperties:
-    false``), so a validated ``data`` carrying ``role_arn`` is unambiguously the
-    ``aws_assumed_role`` kind.
+    Raises ``CredentialError`` when it names none: a run of this collector always reads an envelope, and core refuses a
+    configuration whose ref is malformed or of an undeclared kind before the collector sees it."""
+    scope, sep, key = (qualified or "").partition(":")
+    if not sep or not scope or not key:
+        raise CredentialError("the run configuration names no secret_ref (scope:key of an aws_core envelope)")
+    return SecretRef(scope=scope, key=key)
+
+
+def resolve_run(settings: Mapping[str, Any], secret_ref: str) -> tuple[Secret, dict[str, Any]]:
+    """The run's envelope and the data its helpers read: the envelope's data beside the configuration's settings.
+
+    Raises ``SecretError`` subclasses for the envelope (missing, wrong kind, malformed, a moved key) and
+    ``CredentialError`` for the configuration (no secret_ref, settings failing the schema, an access mode that does not
+    name the envelope's kind). Nothing falls back from one source to the other (``run_settings.run_data``).
+    """
+    secret = resolve_aws_secret(secret_ref_of(secret_ref))
+    try:
+        return secret, run_data(secret.kind, secret.data, settings)
+    except SettingsError as exc:
+        raise CredentialError(str(exc)) from exc
+
+
+def is_assumed_role(data: Mapping[str, Any]) -> bool:
+    """True when the run's ``data`` describes a cross-account assume.
+
+    Presence of ``role_arn`` is the discriminator: it comes only from a configuration whose
+    ``access.mode`` is ``assume_role``, which ``run_settings.run_data`` accepts only on an
+    ``aws_assumed_role`` envelope, and the envelope schemas refuse the key outright.
     """
     return "role_arn" in data
 
@@ -269,26 +235,31 @@ def base_creds(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def resolve_regions(data: Mapping[str, Any]) -> list[str]:
-    """Regions to sweep: ``data.regions_allowed`` if non-empty, else ``[region]``.
+    """The regions the run reads: the configuration's ``regions``, which its schema requires and keeps non-empty.
 
-    Raises ``CredentialError`` if the secret defines neither.
+    Raises ``CredentialError`` if there are none, which only data that skipped the schema can reach.
     """
-    regions = data.get("regions_allowed")
+    regions = data.get("regions")
     if regions:
         return list(regions)
-    region = data.get("region")
-    if region:
-        return [region]
-    raise CredentialError("AWS secret defines no region: set data.regions_allowed (list) " "or data.region")
+    raise CredentialError("the run configuration names no region: set regions (a non-empty list)")
+
+
+def liveness_region(data: Mapping[str, Any]) -> str:
+    """The region a liveness check calls STS in: the envelope's partition's home region.
+
+    The envelope alone decides it (``req-tap-cares-runconfig-credential``, the destination rule): a credential is
+    checked as alive by the STS of the partition it lives in, whatever regions a run will read.
+    """
+    return home_region(str(data["partition"]))
 
 
 def resolve_partition(data: Mapping[str, Any], regions: list[str]) -> str:
     """The single AWS partition this run is scoped to (req-aws-collector-partition).
 
-    Derived from the region scope (``us-gov-*`` -> ``aws-us-gov``; otherwise commercial),
-    because a credential, an Organization and every ARN live in exactly one partition and
-    the regions are the operator's own declaration of where that is. Fails visibly — never
-    quietly picks one — when:
+    The envelope's ``partition`` names it, and the configuration's regions must all be in it
+    (``us-gov-*`` -> ``aws-us-gov``; otherwise commercial). Fails visibly — never quietly
+    picks one — when:
 
     - a region is not recognised as belonging to ANY partition, by botocore's own bundled
       endpoint data or this collector's own table (:func:`partition.known_region`) — a typo of
@@ -296,31 +267,31 @@ def resolve_partition(data: Mapping[str, Any], regions: list[str]) -> str:
       patterns and must never be silently classified as commercial (see
       ``known_region``'s docstring for exactly what this does and does not catch);
     - the regions span partitions (one credential cannot reach both);
-    - the optional ``data.partition`` disagrees with the regions;
+    - the envelope's ``partition`` disagrees with the regions;
     - the partition is not one this collector supports (``aws-cn`` and the isolated
       partitions are recognised but untested; see ``SUPPORTED_PARTITIONS``);
-    - on the assumed-role kind, ``role_arn`` names a different partition than the regions
-      (a commercial role ARN cannot be assumed against GovCloud STS, and vice versa), or
-      its account disagrees with ``expected_account_id`` (a role always lands in the
+    - on an ``assume_role`` configuration, ``role_arn`` names a different partition than the
+      envelope (a commercial role ARN cannot be assumed against GovCloud STS, and vice versa),
+      or its account disagrees with ``expected_account_id`` (a role always lands in the
       account its own ARN names, so that mismatch is knowable before any AWS call).
     """
     unrecognised = [region for region in regions if not known_region(region)]
     if unrecognised:
         raise CredentialError(
             f"AWS region(s) {unrecognised} are not recognised by botocore or this collector's "
-            "own partition table — check for a typo in data.regions_allowed/data.region"
+            "own partition table — check for a typo in the run configuration's regions"
         )
     partitions = {partition_of_region(region) for region in regions}
     if len(partitions) > 1:
         raise CredentialError(
             f"AWS region scope spans partitions {sorted(partitions)}: one credential cannot reach "
-            "more than one partition. Use one secret per partition."
+            "more than one partition. Use one configuration and envelope per partition."
         )
     partition = partitions.pop()
     declared = data.get("partition")
-    if declared and declared != partition:
+    if declared != partition:
         raise CredentialError(
-            f"data.partition is {declared!r} but the regions {regions} belong to partition {partition!r}"
+            f"the envelope's partition is {declared!r} but the regions {regions} belong to partition {partition!r}"
         )
     if partition not in SUPPORTED_PARTITIONS:
         raise CredentialError(
@@ -330,16 +301,16 @@ def resolve_partition(data: Mapping[str, Any], regions: list[str]) -> str:
     if role_arn:
         parsed = parse_arn(role_arn)
         if parsed is None or parsed.service != "iam" or not parsed.resource.startswith("role/"):
-            raise CredentialError(f"data.role_arn is not an IAM role ARN: {role_arn!r}")
+            raise CredentialError(f"access.role_arn is not an IAM role ARN: {role_arn!r}")
         if parsed.partition != partition:
             raise CredentialError(
-                f"data.role_arn is in partition {parsed.partition!r} but the regions are in {partition!r}: "
+                f"access.role_arn is in partition {parsed.partition!r} but the envelope is in {partition!r}: "
                 "AssumeRole cannot cross partitions"
             )
         expected = data.get("expected_account_id")
         if expected and parsed.account != expected:
             raise CredentialError(
-                f"data.role_arn is in account {parsed.account} but expected_account_id is {expected}"
+                f"access.role_arn is in account {parsed.account} but expected_account_id is {expected}"
             )
     return partition
 
@@ -442,17 +413,17 @@ def assume_role_session(
     data: Mapping[str, Any],
     region: str,
     *,
-    role_session_name: str | None = None,
+    role_session_name: str,
     timeout_seconds: int | None = None,
 ) -> boto3.session.Session:
-    """Assume ``data['role_arn']`` from ``base``; return a session on the
+    """Assume ``data['role_arn']`` (the configuration's ``access.role_arn``) from ``base``; return a session on the
     returned short-lived credentials (cross-account collection).
 
     The External ID (``data['external_id']``) is always sent — the target role's
     trust policy requires it (req-aws-core-secret-aws-assumed-role-2). The
     returned session carries only STS-issued temporary credentials; nothing is
-    persisted. ``RoleSessionName`` precedence: explicit arg → secret's
-    ``role_session_name`` → ``DEFAULT_ROLE_SESSION_NAME``.
+    persisted. ``RoleSessionName`` is the caller's, naming the run that assumes
+    (req-aws-core-secret-aws-assumed-role-5); there is no default.
     """
     retries = {"max_attempts": 1}
     fips = data.get("use_fips_endpoint")
@@ -470,7 +441,7 @@ def assume_role_session(
     sts = base.client("sts", region_name=region, config=config)
     kwargs: dict[str, Any] = {
         "RoleArn": data["role_arn"],
-        "RoleSessionName": (role_session_name or data.get("role_session_name") or DEFAULT_ROLE_SESSION_NAME),
+        "RoleSessionName": role_session_name,
         "ExternalId": data["external_id"],
     }
     duration = data.get("duration_seconds")

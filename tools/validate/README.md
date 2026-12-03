@@ -13,10 +13,13 @@ read-named operation that returns credentials (`GetSecretValue`, `GetSessionToke
 its list), and any request that asks the service to reveal a secret (`WithDecryption`, `includeValue`), and refuses `GetConnection(s)` unless `HidePassword` is true. The refused-operation list is a deny list of known credential-returning names, not a proof that no other read returns a secret: `test_readguard.py` checks every operation the manifest names against it, and the by-product operations below are the known exceptions. It is a botocore `before-parameter-build` handler (`readguard.install(session)`, tested against real botocore clients: a write, a credential-returning read and a revealing request are refused before anything is sent), and it must be installed before any client is built, because a client copies the session's handlers when it is created. It is registered on the session, so any client built from that session is covered (a client built from another session, or with `boto3.client`, would not be). It does not stop an operation the collector itself makes that returns a secret as a by-product of describing something else (`DescribeUserPoolClient`, `DescribeListeners`, `DescribeVerifiedAccessTrustProviders`, listed in `readguard.BY_PRODUCT_SECRETS`): the manifest drops those fields, so the smoke test holds them in memory as production does and never writes them. A zero-row result proves the
 call path only (see the spec's three layers).
 
-Run it inside the stack's web container, which holds the collector's secret:
+Run it inside the stack's web container, which holds the collector's secret. The regions and the account assertion are
+the collector's run settings (`req-aws-collector-run-configuration`), so name a settings file in the run configuration's
+shape and the envelope's `secret_ref`:
 
 ```
-scripts/dc exec -T web uv run python manage.py shell -c \
+scripts/dc exec -T -e AWS_CORE_RUN_SETTINGS=/app/settings.json -e AWS_CORE_SECRET_REF=aws_core:boto_collector web \
+  uv run python manage.py shell -c \
   "exec(open('/app/_dev-plugins/aws_core/tools/validate/wave0_smoke.py').read())"
 ```
 

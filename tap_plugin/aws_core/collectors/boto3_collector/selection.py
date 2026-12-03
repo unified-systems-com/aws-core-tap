@@ -4,8 +4,8 @@ Spec: specs/spec-aws-core-secrets.md (req-aws-core-secret-selection) and
 specs/spec-aws-core-collector-v0.md (req-aws-collector-selection).
 
 A run can be narrowed to chosen manifest entries (``include_types`` / ``exclude_types``) and chosen accounts
-(``accounts_allowed``). The four keys sit in the credential's ``data`` for now, beside ``regions_allowed``; they
-describe scope, not secret material. Everything here is a pure function of the keys and the manifest, so the
+(``accounts_allowed``). The keys are run settings (``run_settings``, req-aws-collector-run-configuration): each is
+required there, ``null`` for no narrowing, and they describe scope, not secret material. Everything here is a pure function of the keys and the manifest, so the
 grammar, the matching and the fail-closed checks are tested without a run.
 
 The rules this module holds:
@@ -14,8 +14,8 @@ The rules this module holds:
   against the entry's ``service`` and its ``entity_type`` without the ``aws_core__aws_`` prefix. An entry is selected
   when it matches an include pattern (or none is given) and no exclude pattern. Exclusion wins.
 - The run's own account node is an anchor and is never filtered, nor are the per-(account, region) footprints.
-- A pattern that matches no entry stops the run before any call (``SELECTION_PATTERN_UNMATCHED``): the selection
-  lives in a secret the operator cannot inspect, and an exclude that matched nothing would widen the run silently.
+- A pattern that matches no entry stops the run before any call (``SELECTION_PATTERN_UNMATCHED``): a typo or a
+  manifest rename must not narrow a run silently, and an exclude that matched nothing would widen it silently.
 - An account reference is a 12-digit id or an ARN naming an account. Every reference is normalised to the 12-digit
   id, de-duplicated and sorted.
 - ``retire_within_selection: true`` is refused until core honours it (unified-systems-com/tap#1156).
@@ -159,7 +159,7 @@ def _shown(text: str) -> str:
 
 
 def parse_selection(data: Mapping[str, Any], *, partition: str | None = None) -> Selection:
-    """Validate and normalise the selection keys of a secret's ``data``.
+    """Validate and normalise the selection keys of a run's settings (``null`` or absent: no narrowing).
 
     ``partition`` is the run's partition when it is known (it is checked against an ARN's); a secret validated
     before the partition is resolved passes ``None`` and the collector checks again once it has one.
@@ -188,7 +188,7 @@ def parse_selection(data: Mapping[str, Any], *, partition: str | None = None) ->
 
 
 def _patterns(data: Mapping[str, Any], key: str) -> tuple[str, ...]:
-    if key not in data:
+    if data.get(key) is None:
         return ()
     value = data[key]
     if not isinstance(value, list) or not value:
@@ -203,7 +203,7 @@ def _patterns(data: Mapping[str, Any], key: str) -> tuple[str, ...]:
 
 
 def _accounts(data: Mapping[str, Any], partition: str | None) -> tuple[str, ...]:
-    if "accounts_allowed" not in data:
+    if data.get("accounts_allowed") is None:
         return ()
     value = data["accounts_allowed"]
     if not isinstance(value, list) or not value:

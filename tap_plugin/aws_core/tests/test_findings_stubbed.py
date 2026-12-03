@@ -494,16 +494,13 @@ def test_the_limits_read_from_a_credential() -> None:
 
 
 @pytest.mark.spec("req-aws-core-secret-findings-settings-2")
-def test_the_limits_are_one_fragment_on_both_kinds() -> None:
-    import jsonschema
-
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
+def test_the_limits_are_required_settings_of_the_run_configuration() -> None:
+    from tap_plugin.aws_core.collectors.boto3_collector.run_settings import SettingsError, validate_settings
+    from tap_plugin.aws_core.tests.runconfig_support import settings
 
     for key in ("findings_max_per_region", "findings_read_budget_seconds"):
-        for schema in (cred.AWS_STATIC_SCHEMA, cred.AWS_ASSUMED_ROLE_SCHEMA):
-            assert schema["properties"][key] is cred._FINDINGS_PROPS[key]
-        static = {"access_key_id": "AKIA", "secret_access_key": "x"}
-        jsonschema.validate({**static, key: 1}, cred.AWS_STATIC_SCHEMA)
+        validate_settings(settings(**{key: 1}))
+        validate_settings(settings(**{key: None}))  # declared: no limit
         for bad in (0, "10", 1.5):
-            with pytest.raises(jsonschema.ValidationError):
-                jsonschema.validate({**static, key: bad}, cred.AWS_STATIC_SCHEMA)
+            with pytest.raises(SettingsError, match=key):
+                validate_settings(settings(**{key: bad}))
