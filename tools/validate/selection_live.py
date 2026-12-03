@@ -1,12 +1,14 @@
 """Live trial of collection selection (``req-aws-collector-selection-5``, ``-14``), read-only against a real account.
 
-Run inside the stack's web container, which holds the collector's secret:
+Run inside the stack's web container, which holds the collector's secret, with the run configuration's settings in a
+JSON file and its secret_ref named:
 
-    scripts/dc exec -T web uv run python manage.py shell -c \
+    scripts/dc exec -T -e AWS_CORE_RUN_SETTINGS=/app/settings.json -e AWS_CORE_SECRET_REF=aws_core:boto_collector web \
+      uv run python manage.py shell -c \
       "RUN_SELECTION_LIVE = True; exec(open('/app/_dev-plugins/aws_core/tools/validate/selection_live.py').read())"
 
 It runs the real ``Boto3Collector.run()`` three times and writes to this stack's grid only (never to AWS, and never
-to the secrets store: the selection keys are added to an in-memory copy of the collector's secret):
+to the secrets store: each run's ``include_types`` replaces the one in an in-memory copy of the settings):
 
 1. ``include_types: ["ec2:vpc", "ec2:subnet"]``: both types land.
 2. ``include_types: ["ec2:vpc"]``: the subnets of run 1 must be untouched (keep-absent), the run must state no
@@ -25,11 +27,9 @@ import uuid
 from tap_auth.actors import COLLECTOR, acting_as, get_builtin_actor
 from tap_cares.collectors.config import CollectorConfig
 from tap_cares.run_context import CollectionContext
-from tap_cares.secrets.models import Secret
 from tap_grid.registry import get_model_class
 
 from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
-from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
 from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector, Boto3CollectorError
 
 # exec() from `manage.py shell -c` has no usable __file__; the repository is mounted at this path in the container.
@@ -37,8 +37,18 @@ sys.path.insert(0, "/app/_dev-plugins/aws_core/tools/validate")
 import readguard  # noqa: E402
 
 _VPC, _SUBNET = "aws_core__aws_vpc", "aws_core__aws_subnet"
-_real_resolve = cred.resolve_secret
 _real_build_session = collector_mod.build_session
+
+
+def _run_settings():
+    """The run configuration a live trial runs with: its settings from the JSON file ``AWS_CORE_RUN_SETTINGS`` names and
+    its ``secret_ref`` from ``AWS_CORE_SECRET_REF`` (``scope:key``). Both are required: the collector reads no run setting
+    from the envelope (req-aws-collector-run-configuration), and a trial never guesses one."""
+    import json as _json
+    import os as _os
+
+    with open(_os.environ["AWS_CORE_RUN_SETTINGS"], encoding="utf-8") as fh:
+        return _json.load(fh), _os.environ["AWS_CORE_SECRET_REF"]
 
 
 def _live_ids(entity_type):
@@ -52,20 +62,7 @@ def _fingerprint(entity_type):
     return [(str(r.entity_id), r.entity.updated_at.isoformat() if hasattr(r.entity, "updated_at") else None) for r in rows]
 
 
-def _select(include):
-    def resolve(ref):
-        secret = _real_resolve(ref)
-        return Secret(
-            ref=secret.ref,
-            kind=secret.kind,
-            description=secret.description,
-            data={**secret.data, "include_types": include},
-            metadata=secret.metadata,
-            source_path=secret.source_path,
-        )
-
-    cred.resolve_secret = resolve
-
+def _guard_sessions():
     def guarded(data):
         session = _real_build_session(data)
         readguard.install(session)
@@ -75,8 +72,17 @@ def _select(include):
 
 
 def _run(include):
-    _select(include)
-    config = CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
+    _guard_sessions()
+    settings, secret_ref = _run_settings()
+    config = CollectorConfig(
+        collector_entity_id=uuid.uuid7(),
+        collection_job_entity_id=uuid.uuid7(),
+        run_configuration_entity_id=uuid.uuid7(),
+        run_configuration_history_id=1,
+        run_configuration_version=1,
+        settings={**settings, "include_types": include},
+        secret_ref=secret_ref,
+    )
     collector = Boto3Collector(config)
     # The run context core hands the collector (req-tap-cares-run-report); everything the run reports lands on it.
     ctx = CollectionContext(config, collector_class=Boto3Collector, registry_key="aws_core:boto3")
@@ -120,7 +126,6 @@ def main():
         third["subnets_live"] = len(_live_ids(_SUBNET))
         out["runs"].append(third)
     finally:
-        cred.resolve_secret = _real_resolve
         collector_mod.build_session = _real_build_session
     print("SELECTION_JSON_BEGIN")
     print(json.dumps(out, indent=1))

@@ -96,6 +96,7 @@ from tap_grid.falsifiers import (
 )
 from tap_grid.services import create_node, get_node
 from tap_plugin.aws_core.tests.run_context_support import run_with_context
+from tap_plugin.aws_core.tests.runconfig_support import install
 
 PARTITION = "aws-us-gov"
 WEST = "us-gov-west-1"
@@ -1380,11 +1381,10 @@ class _Session:
 @pytest.mark.django_db
 def test_collector_run_lands_every_type_and_both_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
     from tap_cares.secrets.models import Secret, SecretRef
-    from tap_cares.tests.fakes import fake_config
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
     aws = govcloud()
     aws.on(
@@ -1401,7 +1401,7 @@ def test_collector_run_lands_every_type_and_both_settings(monkeypatch: pytest.Mo
         metadata={},
         source_path=Path("/dev/null"),
     )
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
+    install(monkeypatch, secret)
     monkeypatch.setattr(collector_mod, "build_session", lambda _data: _Session(aws))
     aws.on("sts", "get_caller_identity", {"Account": MGMT})
     monkeypatch.setattr(
@@ -1919,10 +1919,10 @@ class TestProbesStayInScope:
     def test_an_unreadable_scope_refuses(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from tap_plugin.aws_core import falsifiers as falsifiers_mod
 
-        def unreadable() -> Any:
-            raise RuntimeError("no secret")
+        def unreadable(_batch_id: str) -> Any:
+            raise RuntimeError("no run configuration")
 
-        monkeypatch.setattr(falsifiers_mod, "resolve_aws_secret", unreadable)
+        monkeypatch.setattr(falsifiers_mod, "run_data_of", unreadable)
         aws = FakeAws()
         entity_id = _row(LANDING_ZONE, {"name": "n", "landing_zone_arn": LZ_ARN})
         [verdict] = LandingZoneFalsifier(session=ProbeSession(aws), account_id=MGMT).batch_falsify(

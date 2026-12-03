@@ -20,7 +20,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.identity import NAMESPACE_AW
 from tap_plugin.aws_core.tests.grid_keys import edge_between, find_node_id, live_edges, node_id
 from tap_plugin.aws_core.tests.undeclared_edge import read_as_undeclared
 
-from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
 from . import test_boto3_collector_slice as slice_tests
 from .test_boto3_collector_slice import (

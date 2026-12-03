@@ -50,7 +50,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.manifest import manifest_ent
 from tap_plugin.aws_core.collectors.boto3_collector.projection import project_item
 from tap_plugin.aws_core.collectors.boto3_collector.transforms import build_transform_registry
 
-from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
 from .test_boto3_collector_slice import _CANNED, _LB_ARN, _CannedClient, _stub_aws  # noqa: F401 (fixture)
 from tap_plugin.aws_core.tests.run_context_support import run_with_context

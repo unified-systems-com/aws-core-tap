@@ -25,8 +25,9 @@ from tap_plugin.aws_core.collectors.boto3_collector.regions import STATUS_ENABLE
 from tap_plugin.aws_core.collectors.boto3_collector.source import CustomFnRegistry, iter_source
 
 from tap_cares.secrets.models import Secret, SecretRef
-from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.runconfig_support import fake_config
 from tap_plugin.aws_core.tests.run_context_support import run_with_context
+from tap_plugin.aws_core.tests.runconfig_support import install
 
 _ACCOUNT = "111122223333"
 _REGION = "us-gov-west-1"
@@ -322,7 +323,7 @@ def _run_with(monkeypatch):
         metadata={},
         source_path=__import__("pathlib").Path("/dev/null"),
     )
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
+    install(monkeypatch, secret)
     monkeypatch.setattr(collector_mod, "build_session", lambda _data: _Session())
     monkeypatch.setattr(collector_mod, "caller_account_id", lambda *a, **k: _ACCOUNT)
 

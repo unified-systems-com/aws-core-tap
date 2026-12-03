@@ -262,15 +262,25 @@ def _collect(types, entries_by_type, session, partition, region, account, modele
     return out, errors
 
 
+def _run_settings():
+    """The run configuration a live trial runs with: its settings from the JSON file ``AWS_CORE_RUN_SETTINGS`` names and
+    its ``secret_ref`` from ``AWS_CORE_SECRET_REF`` (``scope:key``). Both are required: the collector reads no run setting
+    from the envelope (req-aws-collector-run-configuration), and a trial never guesses one."""
+    import json as _json
+    import os as _os
+
+    with open(_os.environ["AWS_CORE_RUN_SETTINGS"], encoding="utf-8") as fh:
+        return _json.load(fh), _os.environ["AWS_CORE_SECRET_REF"]
+
+
 def main():
     from tap_plugin.aws_core.collectors.boto3_collector.credentials import (
-        AWS_SECRET_REF,
         account_mismatch_error,
         build_session,
         caller_account_id,
-        resolve_aws_secret,
         resolve_partition,
         resolve_regions,
+        resolve_run,
     )
     from tap_plugin.aws_core.collectors.boto3_collector.manifest import manifest_entries
     from tap_plugin.aws_core.collectors.boto3_collector.transforms import build_transform_registry
@@ -287,8 +297,7 @@ def main():
     if unknown:
         raise SystemExit(f"STOP: expected inventory names types the manifest lacks: {unknown}")
 
-    secret = resolve_aws_secret(AWS_SECRET_REF)
-    data = dict(secret.data)
+    _secret, data = resolve_run(*_run_settings())
     regions = resolve_regions(data)
     partition = resolve_partition(data, regions)
     if partition != "aws-us-gov" or "us-gov-west-1" not in regions:

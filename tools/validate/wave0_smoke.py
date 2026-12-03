@@ -25,14 +25,13 @@ from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionEr
 
 from tap_plugin.aws_core.collectors.boto3_collector.collector import resolve_node_tags
 from tap_plugin.aws_core.collectors.boto3_collector.credentials import (
-    AWS_SECRET_REF,
     account_mismatch_error,
     build_session,
     caller_account_id,
     client_factory,
-    resolve_aws_secret,
     resolve_partition,
     resolve_regions,
+    resolve_run,
 )
 from tap_plugin.aws_core.collectors.boto3_collector.customfns import build_custom_fn_registry
 from tap_plugin.aws_core.collectors.boto3_collector.ledger import CallLedger
@@ -88,9 +87,19 @@ def _classify(exc, entry=None, partition=None):
     return "error", type(exc).__name__
 
 
+def _run_settings():
+    """The run configuration a live trial runs with: its settings from the JSON file ``AWS_CORE_RUN_SETTINGS`` names and
+    its ``secret_ref`` from ``AWS_CORE_SECRET_REF`` (``scope:key``). Both are required: the collector reads no run setting
+    from the envelope (req-aws-collector-run-configuration), and a trial never guesses one."""
+    import json as _json
+    import os as _os
+
+    with open(_os.environ["AWS_CORE_RUN_SETTINGS"], encoding="utf-8") as fh:
+        return _json.load(fh), _os.environ["AWS_CORE_SECRET_REF"]
+
+
 def main():
-    secret = resolve_aws_secret(AWS_SECRET_REF)
-    data = dict(secret.data)
+    _secret, data = resolve_run(*_run_settings())
     regions = resolve_regions(data)
     partition = resolve_partition(data, regions)
     fips = fips_requested(data)

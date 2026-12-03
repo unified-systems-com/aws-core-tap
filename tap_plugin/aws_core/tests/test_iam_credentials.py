@@ -689,22 +689,29 @@ class TestCredentialReport:
 
 @pytest.mark.spec("req-aws-core-secret-credential-report-2")
 class TestOption:
-    def test_both_kinds_take_the_option_and_refuse_a_non_boolean(self) -> None:
+    def test_the_option_is_a_required_boolean_of_the_run_configuration(self) -> None:
+        from tap_plugin.aws_core.collectors.boto3_collector.run_settings import SettingsError, validate_settings
+        from tap_plugin.aws_core.tests.runconfig_support import settings
+
+        validate_settings(settings(generate_credential_report=True))
+        for bad in ("yes", None):
+            with pytest.raises(SettingsError, match="generate_credential_report"):
+                validate_settings(settings(generate_credential_report=bad))
+        no_option = {k: v for k, v in settings().items() if k != "generate_credential_report"}
+        with pytest.raises(SettingsError, match="settings"):
+            validate_settings(no_option)
+
+    def test_the_envelope_refuses_it(self) -> None:
         for schema, base in (
-            (AWS_STATIC_SCHEMA, {"access_key_id": "x", "secret_access_key": "y"}),
+            (AWS_STATIC_SCHEMA, {"access_key_id": "x", "secret_access_key": "y", "partition": "aws"}),
             (
                 AWS_ASSUMED_ROLE_SCHEMA,
-                {
-                    "role_arn": f"arn:aws:iam::{ACCOUNT}:role/r",
-                    "external_id": "e",
-                    "base": {"access_key_id": "x", "secret_access_key": "y"},
-                },
+                {"external_id": "e", "base": {"access_key_id": "x", "secret_access_key": "y"}, "partition": "aws"},
             ),
         ):
-            jsonschema.validate({**base, "generate_credential_report": True}, schema)
+            jsonschema.validate(base, schema)
             with pytest.raises(jsonschema.ValidationError):
-                jsonschema.validate({**base, "generate_credential_report": "yes"}, schema)
-        assert AWS_STATIC_SCHEMA["properties"]["generate_credential_report"] is AWS_ASSUMED_ROLE_SCHEMA["properties"]["generate_credential_report"]
+                jsonschema.validate({**base, "generate_credential_report": True}, schema)
 
     def test_absent_and_false_are_off(self) -> None:
         assert (ic.generate_enabled({}), ic.generate_enabled({"generate_credential_report": False})) == (False, False)

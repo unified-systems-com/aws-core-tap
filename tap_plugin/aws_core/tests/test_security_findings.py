@@ -89,6 +89,7 @@ from .test_landing_zone import (
     paged,
 )
 from tap_plugin.aws_core.tests.run_context_support import run_with_context
+from tap_plugin.aws_core.tests.runconfig_support import install
 
 DETECTOR_KEY = regional_key(MGMT, WEST, DETECTOR_ID)
 INSTANCE_ID = "i-0abc1234def567890"
@@ -1230,12 +1231,11 @@ class TestDeclarations:
 @pytest.mark.django_db
 def test_collector_run_lands_every_new_type(monkeypatch: pytest.MonkeyPatch) -> None:
     from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
     from tap_plugin.aws_core.tests.grid_keys import node_id
 
     from tap_cares.secrets.models import Secret, SecretRef
-    from tap_cares.tests.fakes import fake_config
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
     aws = with_findings()
     aws.on(
@@ -1252,7 +1252,7 @@ def test_collector_run_lands_every_new_type(monkeypatch: pytest.MonkeyPatch) -> 
         metadata={},
         source_path=Path("/dev/null"),
     )
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
+    install(monkeypatch, secret)
     monkeypatch.setattr(collector_mod, "build_session", lambda _data: _Session(aws))
     monkeypatch.setattr(
         collector_mod, "client_factory", lambda _s, region: lambda service: aws.client_for(service, region)

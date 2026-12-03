@@ -52,8 +52,8 @@ ROOT_ID = "r-ab12"
 MGMT_ACCOUNT = "111111111111"
 DIMENSIONS = {"aws.account": MGMT_ACCOUNT, "aws.region": "global"}
 #: Injected explicitly into every falsifier below (the module docstring's own contract: "region
-#: is injected by tests"). Without it, `_region()` falls back to `resolve_aws_secret()` — a real
-#: credential read that happens to succeed in a dev stack carrying a secret and fails in CI's
+#: is injected by tests"). Without it, `_region()` falls back to the run's configuration and envelope — a real
+#: credential read that can succeed in a dev stack carrying a secret and fails in CI's
 #: credential-free `ci` boot record, masking every assertion behind
 #: `UNDETERMINED(organizations client unavailable)` (caught on aws-core-tap#55's own CI run).
 REGION = "us-east-1"

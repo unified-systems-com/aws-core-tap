@@ -16,13 +16,13 @@ from typing import Any
 
 import pytest
 from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
-from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
 from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 from tap_plugin.aws_core.tests.grid_keys import edge_between, node_id
 
 from tap_cares.secrets.models import Secret, SecretRef
-from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.runconfig_support import fake_config
 from tap_plugin.aws_core.tests.run_context_support import run_with_context
+from tap_plugin.aws_core.tests.runconfig_support import install
 
 _ACCOUNT = "111122223333"
 _REGIONS = ["us-gov-west-1", "us-gov-east-1"]
@@ -102,7 +102,7 @@ def _stub_govcloud(monkeypatch):
         metadata={},
         source_path=Path("/dev/null"),
     )
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
+    install(monkeypatch, secret)
     monkeypatch.setattr(collector_mod, "build_session", lambda _data: _Session())
     monkeypatch.setattr(
         collector_mod, "client_factory", lambda _s, region: (lambda _svc: _RegionClient(region))

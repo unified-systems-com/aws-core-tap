@@ -69,9 +69,11 @@ summary. Supporting behavior:
 ### Credentials
 
 The collector never reads credential files; credentials resolve through the
-`tap_cares` secrets subsystem at the well-known ref `aws_core/boto_collector`
-(the operator drops `aws_core/boto_collector.secret.json` under
-`TAP_SECRETS_ROOT`). Two kinds are supported (shapes owned by this plugin —
+`tap_cares` secrets subsystem at the envelope its run configuration's `secret_ref`
+names (for example `aws_core:boto_collector`: the operator drops
+`aws_core/boto_collector.secret.json` under `TAP_SECRETS_ROOT`). The envelope holds
+the credential, its `partition` (required) and the optional `use_fips_endpoint`,
+nothing else. Two kinds are supported (shapes owned by this plugin —
 `specs/spec-aws-core-secrets.md`):
 
 - `aws_static_access_key` — static keys for an account we own.
@@ -81,14 +83,25 @@ The collector never reads credential files; credentials resolve through the
   (CloudFormation + Terraform templates for the partner's read-only role, plus
   the collector-principal policy for our side).
 
-Both kinds carry operator-owned region scoping (`data.regions_allowed` /
-`data.region`) and the optional `data.expected_account_id` assert-on-land — if
-set, the `GetCallerIdentity` account must match or the run fails visibly,
-catching the "collected a real but wrong account" failure mode.
+### Run configuration
 
-Findings are collected in full by default: every GuardDuty, Security Hub, Access Analyzer and Inspector finding
-the run's account holds in each region, active and closed in the last 30 days, read to the last page. Two optional
-`data` keys trim that, both off unless set (`spec-aws-core-secrets.md`, `req-aws-core-secret-findings-settings`):
+Everything a run does once authenticated is a setting of the collector's run
+configuration (`aws_core:boto3` declares a `CONFIG_SCHEMA`;
+`specs/spec-aws-core-collector-v0.md`, `req-aws-collector-run-configuration`): the
+regions, how to reach the account (`access`: the envelope's own credential, or
+assume a role with the envelope's External ID), the `expected_account_id`
+assert-on-land, the selection, the findings trims, the compliance projections and
+credential-report generation. Every setting is required: `null` means no
+assertion, no narrowing or no limit, `false` means off. The plugin seeds no
+configuration; create one in the editor, through the API, or in a boot profile's
+`configurations` section. An envelope that still carries one of these keys is
+refused by name.
+
+Findings are collected in full when `findings_max_per_region` and
+`findings_read_budget_seconds` are `null`: every GuardDuty, Security Hub, Access
+Analyzer and Inspector finding the run's account holds in each region, active and
+closed in the last 30 days, read to the last page. Set, they trim that
+(`spec-aws-core-secrets.md`, `req-aws-core-secret-findings-settings`):
 
 ```jsonc
 {

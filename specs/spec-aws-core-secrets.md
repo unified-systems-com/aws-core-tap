@@ -16,7 +16,22 @@ concrete instance of the consumer-owned-shape contract.
 
 `aws_core` supplies its schema to the subsystem at the consumer boundary via
 `require_secret_kind(secret, "aws_static_access_key", data_schema=<aws_core schema>)`;
-`tap_cares` enumerates none of these fields.
+`tap_cares` enumerates none of these fields. The boto3 collector also declares both kinds
+to core as its `SECRET_KINDS`, so core validates the envelope a run configuration names
+against the same schema at save and at run start (`req-tap-cares-runconfig-credential`).
+
+**The envelope holds the credential and what a liveness check needs, nothing else**
+(core's destination rule, `req-tap-cares-runconfig-credential`; owner ruling 2026-12-03,
+cares-config Q48). For AWS that is the credential itself, its `partition` (only the STS of
+the partition a credential lives in can say whether it authenticates) and
+`use_fips_endpoint` (which host the call goes to); on the assumed-role kind also the
+External ID. Everything a run does once authenticated is a setting of the boto3
+collector's run configuration (`spec-aws-core-collector-v0.md`,
+`req-aws-collector-run-configuration`): the regions, the role to assume and for how long,
+the expected account, the selection, the findings trims, the compliance projections and
+credential-report generation. Until v0.10.x those keys rode the envelope because the
+collector had no configuration; an envelope that still carries one is refused, naming the
+key, never read and never ignored (`req-aws-core-secret-moved-settings`).
 
 ## Requirements
 
@@ -24,10 +39,11 @@ concrete instance of the consumer-owned-shape contract.
 | --- | --- | :---: | --- |
 | req-aws-core-secret-aws-static | [AWS Static Access Key Kind](#aws-static-access-key-kind) | Approved for Development | `aws_static_access_key` `data` shape + region scope; relocated from `req-tap-cares-secrets-aws-static` |
 | req-aws-core-secret-aws-assumed-role | [AWS Assumed-Role Kind (cross-account)](#aws-assumed-role-kind-cross-account) | Proposed | `aws_assumed_role` `data` shape; STS AssumeRole + mandatory External ID for cross-account read-only collection; supersedes the deferral in `req-aws-core-secret-aws-static-3` |
+| req-aws-core-secret-moved-settings | [Run Settings Leave The Envelope](#run-settings-leave-the-envelope) | Proposed | Every key that tells a run what to do is a run-configuration setting; an envelope carrying one is refused by name |
 | req-aws-core-secret-member-fanout | [Member Fan-Out Settings](#member-fan-out-settings) | Proposed | Optional `data.member_fanout` block on the static kind: the dedicated member role's name, its required External ID, an exclude list and a cap; consumed by `req-aws-collector-fanout` |
-| req-aws-core-secret-selection | [Collection Selection Settings](#collection-selection-settings) | Proposed | Optional `data.include_types`, `data.exclude_types` and `data.accounts_allowed` on both kinds: which types and which accounts a run collects; consumed by `req-aws-collector-selection` |
-| req-aws-core-secret-findings-settings | [Findings Settings](#findings-settings) | Proposed | Optional keys on both kinds that trim what the findings readers collect, all off by default: `inspector_compliance_findings` (project Inspector rows into compliance_core), `ssm_compliance_findings` (project the SSM patch state into compliance_core, its own switch), `inspector_finding_types` (down-select Inspector's finding types), `findings_max_per_region` and `findings_read_budget_seconds` (limit the findings reads); consumed by `req-aws-landing-zone-inspector`, `req-aws-landing-zone-findings-3` and `req-aws-core-ssm-compliance` |
-| req-aws-core-secret-credential-report | [Credential Report Setting](#credential-report-setting) | Proposed | Optional `data.generate_credential_report` on both kinds, default off: when true the run calls `iam:GenerateCredentialReport` before reading the report, the one state-changing call aws_core makes; consumed by `req-aws-core-iam-credentials` |
+| req-aws-core-secret-selection | [Collection Selection Settings](#collection-selection-settings) | Proposed | `include_types`, `exclude_types` and `accounts_allowed`: which types and which accounts a run collects; run-configuration settings since the collector became configurable (`req-aws-collector-run-configuration`); consumed by `req-aws-collector-selection` |
+| req-aws-core-secret-findings-settings | [Findings Settings](#findings-settings) | Proposed | Run-configuration settings (`req-aws-collector-run-configuration`) that trim what the findings readers collect, each declared every time: `inspector_compliance_findings` (project Inspector rows into compliance_core), `ssm_compliance_findings` (project the SSM patch state into compliance_core, its own switch), `inspector_finding_types` (down-select Inspector's finding types), `findings_max_per_region` and `findings_read_budget_seconds` (limit the findings reads); consumed by `req-aws-landing-zone-inspector`, `req-aws-landing-zone-findings-3` and `req-aws-core-ssm-compliance` |
+| req-aws-core-secret-credential-report | [Credential Report Setting](#credential-report-setting) | Proposed | `generate_credential_report`, a run-configuration setting declared every time (`req-aws-collector-run-configuration`): when true the run calls `iam:GenerateCredentialReport` before reading the report, the one state-changing call aws_core makes; consumed by `req-aws-core-iam-credentials` |
 
 ## AWS Static Access Key Kind
 ----
@@ -42,24 +58,17 @@ The first AWS collector credential mode is static AWS access keys. The
 - `data.access_key_id` — required
 - `data.secret_access_key` — required
 - optional `data.session_token`
-- optional `data.region` — single default/fallback region
-- optional `data.regions_allowed` — list of regions to scope the sweep to
+- `data.partition` — required: `aws` or `aws-us-gov`, the partition the key lives in
+- optional `data.use_fips_endpoint` — true, false, or absent to defer to
+  `AWS_USE_FIPS_ENDPOINT` and the shared AWS config (`req-aws-collector-partition`)
 
-`data.region` / `data.regions_allowed` are the operator's region-scoping knob.
-Region scope is operationally bound to the credential set (a key is intended
-for the regions it should touch), so it travels in `data` next to the
-credentials rather than in descriptive `metadata`. The plural list is named
-`regions_allowed` (not bare `regions`) so it is never confused with the
-singular `data.region` or the superseded steampipe `metadata.target_regions`
-interim shape.
-
-Region-scope *semantics* are specified by the consuming collector in
-`spec-aws-core-collector-v0.md` (`req-aws-collector-credentials` /
-`req-aws-collector-regions`): a non-empty `data.regions_allowed` scopes
-regional collection to exactly those regions; absent, the singular
-`data.region` is the sole swept region; with neither, the collector fails the
-run visibly. Global
-services are collected once regardless.
+`data.partition` and `data.use_fips_endpoint` stay with the credential because a
+liveness check cannot work without them: a GovCloud key is unknown to commercial
+STS and the reverse, and the FIPS choice decides the host the check is sent to.
+The self-test calls STS in the partition's home region (`credentials.liveness_region`),
+so the envelope alone decides where the credential goes. The regions a run reads
+are the run configuration's `regions`, which must all be in this partition
+(`req-aws-collector-regions-5`).
 
 `aws_core` owns the JSON Schema for this `data` shape and applies it
 consumer-side via `require_secret_kind(..., data_schema=...)`
@@ -91,8 +100,9 @@ example.
 | req-aws-core-secret-aws-static-1 | Static Key First | Approved for Development | The first AWS collector credential mode is static access keys (`access_key_id` + `secret_access_key`, optional `session_token`). | Was `req-tap-cares-secrets-aws-static-1`. |
 | req-aws-core-secret-aws-static-2 | aws_core Owns The Schema | Approved for Development | `aws_core` defines the `data` JSON Schema and validates consumer-side via `require_secret_kind(..., data_schema=...)`. | Was `req-tap-cares-secrets-aws-static-2`; built in the source-driver increment. |
 | req-aws-core-secret-aws-static-3 | Assume Role Deferred | Superseded | Deferral lifted by the samsite cross-account need; assume-role is now specified by `req-aws-core-secret-aws-assumed-role`. | Was `req-tap-cares-secrets-aws-static-3`; Backlog → Superseded. |
-| req-aws-core-secret-aws-static-4 | Region Scope Carried | Approved for Development | The kind carries optional `data.region` (single) and `data.regions_allowed` (list); region-scope semantics are owned by the collector spec. | Was `req-tap-cares-secrets-aws-static-4`. |
-| req-aws-core-secret-aws-static-5 | Assert-On-Land | Approved for Development | The kind carries the same optional `data.expected_account_id` as the assumed-role kind; if set, the account resolved by `GetCallerIdentity` must equal it or the run fails visibly. | Mirrors `req-aws-core-secret-aws-assumed-role-4`. The enforcement was already kind-agnostic (`account_mismatch_error` reads `data` without consulting `kind`, and both call sites invoke it unconditionally); only the strict `additionalProperties: false` schema withheld the field, so an operator declaring it got a validation failure instead of a guard. Catches keys belonging to a different account than declared — which otherwise collects a real but *wrong* system and reports success. |
+| req-aws-core-secret-aws-static-4 | Region Scope Carried | Superseded | The region scope is the run configuration's `regions` (`req-aws-collector-run-configuration`, `req-aws-collector-regions-5`); the kind refuses `data.region` and `data.regions_allowed` by name (`req-aws-core-secret-moved-settings`). | Was `req-tap-cares-secrets-aws-static-4`. Superseded when the collector became configurable. |
+| req-aws-core-secret-aws-static-6 | Partition Carried | Proposed | The kind requires `data.partition` (`aws` or `aws-us-gov`) and accepts optional boolean `data.use_fips_endpoint`; an envelope without a partition is refused at validation. The self-test's STS call goes to that partition's home region. | The liveness check's host (owner ruling 2026-12-03, cares-config Q48). `tests/test_run_configuration.py`, `tests/test_govcloud.py`. |
+| req-aws-core-secret-aws-static-5 | Assert-On-Land | Approved for Development | The run configuration's `expected_account_id` applies to runs on this kind as on the assumed-role kind; if set, the account resolved by `GetCallerIdentity` must equal it or the run fails visibly. | Mirrors `req-aws-core-secret-aws-assumed-role-4`. The enforcement was already kind-agnostic (`account_mismatch_error` reads `data` without consulting `kind`, and both call sites invoke it unconditionally); only the strict `additionalProperties: false` schema withheld the field, so an operator declaring it got a validation failure instead of a guard. Catches keys belonging to a different account than declared — which otherwise collects a real but *wrong* system and reports success. |
 
 ## AWS Assumed-Role Kind (cross-account)
 ----
@@ -127,21 +137,22 @@ Steampipe all onboard this way). The three guards it composes:
 The `aws_assumed_role` secret kind carries:
 
 - `kind`: `aws_assumed_role`
-- `data.role_arn` — required; the role in the **target** account to assume
 - `data.external_id` — required; the confused-deputy guard (see `-2`)
 - `data.base` — required (this increment); the base identity used to *call*
   `AssumeRole`: `{ access_key_id, secret_access_key, session_token? }`. A
   keyless/ambient base (instance/task role, web-identity) is a declared future
   branch, deferred until the collector runs on AWS compute.
-- optional `data.expected_account_id` — if set, the collector asserts the
-  post-assume `GetCallerIdentity` account equals it and fails visibly on
-  mismatch (wrong-role catch; see `-4`)
-- optional `data.role_session_name` — the `RoleSessionName` stamped into the
-  target's CloudTrail; defaults to a run-identifying value (see `-5`)
-- optional `data.duration_seconds` — requested session lifetime
-- optional `data.region` / `data.regions_allowed` — identical region-scope
-  semantics to the static kind (`req-aws-core-secret-aws-static-4` /
-  `req-aws-collector-regions-5`); reused, not redefined
+- `data.partition` — required, and optional `data.use_fips_endpoint`, exactly as
+  on the static kind (`req-aws-core-secret-aws-static-6`)
+
+The role itself and how long to hold it are the run configuration's
+`access.role_arn` and `access.duration_seconds` (`access.mode: assume_role`,
+`req-aws-collector-run-configuration`), with `expected_account_id` beside them:
+`sts:GetCallerIdentity` on the base credential proves the envelope alive without a
+role. The External ID stays here: it is the credential half of the trust the role's
+owner granted, held as secret material and never logged. Every `RoleSessionName`
+names the run, or the self-test's job, that assumed the role (`-5`); it is not a
+setting.
 
 `aws_core` owns this `data` JSON Schema and validates it consumer-side via
 `require_secret_kind(secret, "aws_assumed_role", data_schema=...)` exactly as the
@@ -184,8 +195,8 @@ account id + region(s), which populate the `aws_assumed_role` secret.
 | req-aws-core-secret-aws-assumed-role-1 | Assume-Role Mode | Proposed | The `aws_assumed_role` kind assumes a target-account role via STS and collects with the returned short-lived credentials. | Coexists with `aws_static_access_key`; additive. |
 | req-aws-core-secret-aws-assumed-role-2 | External ID Mandatory | Proposed | `data.external_id` is required for this kind; a secret lacking it fails validation and the run never calls `AssumeRole` without the confused-deputy guard. | Cheap foundational security edge; stricter than a generic optional external id. |
 | req-aws-core-secret-aws-assumed-role-3 | Explicit Base Identity | Proposed | This increment requires a static `data.base` credential set to call `AssumeRole`; keyless/ambient base is a declared future branch. | Validated consumer-side; keeps the base identity legible, not implicit. |
-| req-aws-core-secret-aws-assumed-role-4 | Assert-On-Land | Proposed | If `data.expected_account_id` is set, the post-assume `GetCallerIdentity` account must equal it or the run fails visibly. | Reuses the existing STS probe; catches a misconfigured/misrouted role. |
-| req-aws-core-secret-aws-assumed-role-5 | Session-Name Legibility | Proposed | The `RoleSessionName` carries a run-identifying value into the target account's CloudTrail. | AI/audit legibility on the partner side; partner can trace every call to a run. |
+| req-aws-core-secret-aws-assumed-role-4 | Assert-On-Land | Proposed | If the run configuration's `expected_account_id` is set, the post-assume `GetCallerIdentity` account must equal it or the run fails visibly. | Reuses the existing STS probe; catches a misconfigured/misrouted role. |
+| req-aws-core-secret-aws-assumed-role-5 | Session-Name Legibility | Proposed | The `RoleSessionName` carries a run-identifying value into the target account's CloudTrail: `tap-aws-core-<job id>` for a run and for a self-test, `tap-aws-core-falsify-<lifecycle batch id>` for a falsifier; there is no default and no setting. | AI/audit legibility on the partner side; partner can trace every call to a run. |
 | req-aws-core-secret-aws-assumed-role-6 | Audited Assume | Proposed | The `AssumeRole` call is captured by the per-run audit ledger. | Ledger attaches to the base session before the STS call. |
 | req-aws-core-secret-aws-assumed-role-7 | Least-Privilege Grant Artifact | Proposed | The committed handoff artifacts request AWS-managed `SecurityAudit` (read-only config) and a trust policy naming a specific collector principal + the External ID; broader `ReadOnlyAccess` is opt-in, named where used. | Honest-risk: names what is deliberately granted vs. left out. |
 
@@ -195,6 +206,37 @@ This requirement lifts the deferral recorded in
 `req-aws-core-secret-aws-static-3` (Assume Role Deferred → Superseded). The
 concrete collector need is the samsite next-iteration app running in a separate
 AWS account.
+
+## Run Settings Leave The Envelope
+----
+RID: `req-aws-core-secret-moved-settings`
+
+Status: `Proposed`
+
+Owner ruling 2026-12-03 (cares-config Q48): the envelope holds the credential and what a liveness check needs to
+reach the destination (host, scheme, TLS), and every other setting is the run configuration's. Through v0.10.x the
+boto3 collector had no configuration, so these keys rode both kinds' `data`; they are settings of
+`req-aws-collector-run-configuration` now, or gone:
+
+`region`, `regions_allowed` (now the one required list `regions`), `role_arn` and `duration_seconds` (now under
+`access`), `expected_account_id`, `include_types`, `exclude_types`, `accounts_allowed`, `findings_max_per_region`,
+`findings_read_budget_seconds`, `inspector_finding_types`, `inspector_compliance_findings`,
+`ssm_compliance_findings`, `generate_credential_report`; and `role_session_name` (every AssumeRole names its run)
+and `retire_within_selection` (not accepted until core honours it), which are not settings.
+
+An envelope carrying any of them is refused, naming every such key and never its value, before anything reads the
+envelope: by `resolve_aws_secret` (a `SecretValidationError`, so a run ends `SECRET_UNUSABLE` and a self-test fails
+`AWS_SECRET_VALID`), and by each kind's schema, which names every moved key with a schema no value satisfies, so
+core's own envelope check at run start (`SECRET_KINDS`, `req-tap-cares-runconfig-credential-2`) refuses it at that
+key's path. Nothing falls back from the configuration to the envelope.
+
+### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-aws-core-secret-moved-settings-1 | Refused By Name | Proposed | An envelope of either kind carrying any key above is refused at resolution, the error naming the key and not its value, and a run of it writes nothing. | `tests/test_run_configuration.py`. |
+| req-aws-core-secret-moved-settings-2 | Refused By Core Too | Proposed | Each kind's schema fails an envelope carrying a moved key at that key's own path. | `tests/test_run_configuration.py::test_the_kind_schemas_refuse_each_moved_key_at_its_own_path`. |
+| req-aws-core-secret-moved-settings-3 | No Fallback | Proposed | No setting is read from the envelope: a run whose configuration lacks a setting is refused by the settings schema even when an envelope carries it. | |
 
 ## Member Fan-Out Settings
 ----
@@ -299,39 +341,38 @@ RID: `req-aws-core-secret-findings-settings`
 Status: `Proposed`
 
 Ruled by the maintainer on 2026-11-20 (aws-core-tap#261, Q124a, Q125a and b): "our goal is to collect everything by
-default and allow people to trim as necessary". These keys trim; with none of them set the findings readers write
-everything they can read. They live in the collector's existing configuration, the credential's `data`, beside the
-selection keys and for the same reason (the collector has no configuration of its own yet), defined once as a
-shared schema fragment (`_FINDINGS_PROPS`) for both kinds:
+default and allow people to trim as necessary". These settings trim. They are settings of the boto3 collector's run configuration
+(`req-aws-collector-run-configuration`), each required there, so "read everything" is the explicit `null` or `false`
+below rather than an absent key:
 
-- `data.inspector_compliance_findings` — boolean. Absent or `false`: no compliance_core node or edge is written
+- `inspector_compliance_findings` — boolean. `false`: no compliance_core node or edge is written
   and compliance_core is not looked for. `true`: the run projects its account's stored Inspector findings into
   compliance_core as its last step, and the self-test checks that compliance_core is installed, at least 0.9.0,
   and carries the types, fields and edges the projection writes
   (`spec-aws-core-landing-zone.md`, `req-aws-landing-zone-inspector-compliance`).
-- `data.ssm_compliance_findings` — boolean, a switch of its own, independent of `inspector_compliance_findings`
-  (ruling Q141c, 2026-11-23). Absent or `false`: no compliance_core node or edge is written from the SSM patch state
+- `ssm_compliance_findings` — boolean, a switch of its own, independent of `inspector_compliance_findings`
+  (ruling Q141c, 2026-11-23). `false`: no compliance_core node or edge is written from the SSM patch state
   and compliance_core is not looked for. `true`: the run links its account's stored SSM patches to compliance_core's
   vulnerabilities and writes a neutral finding per exposed (instance, CVE) as its last step, and the self-test makes
   the same compliance_core check (`spec-aws-core-v0.md`, `req-aws-core-ssm-compliance`).
-- `data.inspector_finding_types` — non-empty array of distinct values from `PACKAGE_VULNERABILITY`,
-  `CODE_VULNERABILITY` and `NETWORK_REACHABILITY`. Absent means all three (`req-aws-landing-zone-inspector-7`).
-- `data.findings_max_per_region` — integer, at least 1. Absent means no limit: every findings read (GuardDuty,
+- `inspector_finding_types` — non-empty array of distinct values from `PACKAGE_VULNERABILITY`,
+  `CODE_VULNERABILITY` and `NETWORK_REACHABILITY`, or `null` for all three (`req-aws-landing-zone-inspector-7`).
+- `findings_max_per_region` — integer, at least 1, or `null` for no limit: every findings read (GuardDuty,
   Security Hub, Access Analyzer, Inspector) runs to its last page. Set, it is the most findings one service writes
   per region per run, shared by that service's reads there, and a read it stops is recorded truncated
   (`req-aws-landing-zone-findings-3`).
-- `data.findings_read_budget_seconds` — integer, at least 1. Absent means no budget. Set, each findings read
+- `findings_read_budget_seconds` — integer, at least 1, or `null` for no budget. Set, each findings read
   stops at its next page boundary once it has run that long, and is recorded truncated.
 
-They are scope, not secret material, and move with the other non-credential keys when the collector gains its own
-configuration.
+They are scope, not secret material. An envelope that still carries one is refused by name
+(`req-aws-core-secret-moved-settings`).
 
 ### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-core-secret-findings-settings-1 | Optional, Everything By Default | Proposed | A secret without any of the keys validates and runs exactly as before the keys existed, except that nothing is capped: every finding type is read, every read runs to its end, and no compliance_core data is written. | |
-| req-aws-core-secret-findings-settings-2 | One Fragment, Both Kinds | Proposed | Both kinds accept the five keys from one shared fragment; a non-boolean toggle, an unknown or repeated finding type, an empty type list, and a limit or budget below 1 are refused at validation. | |
+| req-aws-core-secret-findings-settings-1 | Everything, Declared | Proposed | Settings with `null` for the type list, the limit and the budget and `false` for both projections read every finding type, run every read to its end, and write no compliance_core data. | Was "Optional, Everything By Default": absence is no longer a choice (`req-aws-collector-run-configuration-2`). |
+| req-aws-core-secret-findings-settings-2 | Required Settings | Proposed | The five keys are required settings of the run configuration; a missing key, a non-boolean toggle, an unknown or repeated finding type, an empty type list, and a limit or budget below 1 are refused at validation. | `tests/test_findings_stubbed.py`, `tests/test_inspector_compliance.py`, `tests/test_ssm_compliance.py`. |
 
 ## Credential Report Setting
 ----
@@ -341,34 +382,31 @@ Status: `Proposed`
 
 Ruled by the maintainer on 2026-11-23 (aws-core-tap#282, Q143a). The credential report is the only source of the
 root user's password and key use (`spec-aws-core-v0.md`, `req-aws-core-iam-credentials`). Reading an existing report
-changes nothing; asking AWS to build one does. So generation is an operator's choice, off by default, held in the
-collector's existing configuration beside the findings keys and for the same reason, as a shared schema fragment
-(`_CREDENTIAL_REPORT_PROPS`) for both kinds:
+changes nothing; asking AWS to build one does. So generation is an operator's choice, declared in every run configuration
+(`req-aws-collector-run-configuration`) beside the findings settings:
 
-- `data.generate_credential_report` — boolean. Absent or `false`: the run reads whatever report exists and never
+- `generate_credential_report` — boolean. `false`: the run reads whatever report exists and never
   calls `GenerateCredentialReport`; no report is recorded on the account as `credential_report_state:
   not_present`, distinct from a report that could not be read (`null`). `true`: the run first calls
   `iam:GenerateCredentialReport` and waits a bounded time (ten polls, two seconds apart) for AWS to finish, then
   reads the report; a denied or failed generation is not fatal, and the run reads whatever report exists.
 
 This is the one written exception to the collector's read-only invariant, and it applies only when the operator
-sets the key. The action is never in the generated read policy: on the least-privilege path (the
+sets the setting. The action is never in the generated read policy: on the least-privilege path (the
 `collector-policy-NN.json` documents) the operator who sets the key also attaches
 `handoff/gated-generate-credential-report-policy.json` (`spec-aws-core-collector-v0.md`,
 `req-aws-collector-iam-policy-2`), so that document gates the call only there. The AWS-managed policies the other
 handoff templates attach already grant the action: `SecurityAudit` names `iam:GenerateCredentialReport`, and
-`ReadOnlyAccess` covers it with `iam:Generate*`. On that managed-policy path the key is the only gate: it is off by
-default, and only an explicit `true` lets the run call `GenerateCredentialReport`. A run with the key set says so in
-its run record (`CREDENTIAL_REPORT_GENERATION_ON`).
-It is scope, not secret material, and moves with the other non-credential keys when the collector gains its own
-configuration.
+`ReadOnlyAccess` covers it with `iam:Generate*`. On that managed-policy path the setting is the only gate: only an
+explicit `true` lets the run call `GenerateCredentialReport`. A run with it on says so in its run record
+(`CREDENTIAL_REPORT_GENERATION_ON`). It is scope, not secret material.
 
 ### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-core-secret-credential-report-1 | Optional, Off By Default | Proposed | A secret without the key validates and runs without ever calling `GenerateCredentialReport`. | `tests/test_iam_credentials.py::TestCredentialReport`. |
-| req-aws-core-secret-credential-report-2 | One Fragment, Both Kinds | Proposed | Both kinds accept the key from one shared fragment; a non-boolean value is refused at validation. | `tests/test_iam_credentials.py::TestOption`. |
+| req-aws-core-secret-credential-report-1 | Off When False | Proposed | A run whose setting is `false` never calls `GenerateCredentialReport`. | `tests/test_iam_credentials.py::TestCredentialReport`. |
+| req-aws-core-secret-credential-report-2 | A Required Setting | Proposed | The run configuration requires the setting; a missing or non-boolean value is refused at validation, and an envelope carrying it is refused by name. | `tests/test_iam_credentials.py::TestOption`. |
 
 ## Collection Selection Settings
 ----
@@ -377,20 +415,17 @@ RID: `req-aws-core-secret-selection`
 Status: `Proposed`
 
 Requested by George on 2026-11-03 in conversation, for field testing: a run must be narrowable to chosen
-types and chosen accounts, and the collector has no configuration of its own to hold that. Until it does, the
-selection rides the credential's `data` as optional keys, beside `regions_allowed`, which is scope already held
-there. Built and tested (`test_boto3_collector_credentials.py`, `test_boto3_collector_selection.py`), not yet run live, and
-not ruled as normative.
+types and chosen accounts. The selection rode the credential's `data` until the collector gained a run
+configuration; it is three required settings there now (`req-aws-collector-run-configuration`), under the same
+names and meanings. Built and tested (`test_boto3_collector_credentials.py`, `test_boto3_collector_selection.py`), not
+yet run live, and not ruled as normative.
 
-Both kinds (`aws_static_access_key`, `aws_assumed_role`) gain four optional keys, defined once as a shared
-schema fragment as the region scope is (`_REGION_SCOPE_PROPS`), so the two schemas cannot drift:
-
-- `data.include_types` — non-empty array of type patterns. Absent means every type.
-- `data.exclude_types` — non-empty array of type patterns. Absent means none.
-- `data.accounts_allowed` — non-empty array of account references: the accounts the run **collects from**. Absent means every account the run can reach. It is a collection scope, not a disclosure control: a fan-out run still reads the organization listing and writes its tree (`req-aws-collector-selection`, open questions).
-- `data.retire_within_selection` — boolean, default `false`. Refused when `true` until core honours it; see
-  `req-aws-collector-selection-12` and `-13`. It permits a selected run to state its completeness for what it read
-  (so that what it read can become a retirement candidate). It retires nothing by itself.
+- `include_types` — non-empty array of type patterns, or `null` for every type.
+- `exclude_types` — non-empty array of type patterns, or `null` for none.
+- `accounts_allowed` — non-empty array of account references: the accounts the run **collects from**, or `null` for every account the run can reach. It is a collection scope, not a disclosure control: a fan-out run still reads the organization listing and writes its tree (`req-aws-collector-selection`, open questions).
+- `retire_within_selection` is not a setting until core honours it (`req-aws-collector-selection-12` and `-13`):
+  the settings schema refuses the key, and an envelope carrying it is refused by name. It would permit a selected
+  run to state its completeness for what it read (so that what it read can become a retirement candidate).
 
 **Type pattern.** `<service>:<entity>`, both halves required, matching `^[a-z0-9*?-]+:[a-z0-9_*?]+$`, with `*`
 and `?` as the only glob characters, allowed in either half (no character classes). `<service>` is the manifest entry's `service`
@@ -408,20 +443,19 @@ normalised to a 12-digit id, de-duplicated and sorted before use.
 
 #### Transition
 
-Non-normative. These keys describe scope, not credentials, and sit in the secret only because the collector has
-nowhere else to read them. A secret is read once at start-up (restart to rotate), so changing a selection means
-restarting the worker, and it cannot be inspected by the operators who would want to audit it; the collector
-therefore echoes the effective selection in every run (`req-aws-collector-selection-9`). When the collector gains
-its own configuration, these four names and their meanings move there unchanged.
+Done. These keys describe scope, not credentials, and sat in the secret only while the collector had nowhere else to
+read them. In the run configuration a selection change takes effect on the next run without a restart, and the
+configuration's page shows it; the collector still echoes the effective selection in every run
+(`req-aws-collector-selection-9`).
 
 ### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-core-secret-selection-1 | Optional, Additive | Proposed | A secret without any of the four keys validates and runs exactly as before. | |
-| req-aws-core-secret-selection-2 | Shared Fragment, Both Kinds | Proposed | Both kinds accept the same four keys from one shared fragment, and the strict `additionalProperties: false` schemas still refuse any other key; a test builds both schemas and asserts the fragment is the same object. | The region-scope precedent. |
+| req-aws-core-secret-selection-1 | No Narrowing, Declared | Proposed | Settings with `null` for the three keys select every type and every account the run can reach. | Was "Optional, Additive". |
+| req-aws-core-secret-selection-2 | Settings, Not Envelope | Superseded | The three keys are settings of the run configuration, whatever the envelope's kind; the envelope schemas refuse them by name (`req-aws-core-secret-moved-settings`). | Was "Shared Fragment, Both Kinds". |
 | req-aws-core-secret-selection-3 | Pattern Grammar | Proposed | A type pattern that does not match the grammar is refused at validation; an empty `include_types`, `exclude_types` or `accounts_allowed` array is refused. A test feeds a missing colon, an uppercase letter, a character class and an empty array, and asserts `*:*`, `*:*_policy`, `e*:vpc` and `ec2:vpc` all validate. | A typo must fail where the operator can see it. |
 | req-aws-core-secret-selection-4 | Account Forms | Proposed | An id of 12 digits and an ARN naming an account validate and normalise to the same id; an ARN with a wildcard, an empty account field or another partition is refused; duplicates collapse. | A test covers an IAM role ARN, an Organizations account ARN and an S3 ARN. |
-| req-aws-core-secret-selection-5 | No Contradiction With The Assertion | Proposed | When `expected_account_id` is also set, it must be in the normalised `accounts_allowed`, or validation refuses the secret. | Two statements about the same scope that disagree are an error, not a precedence rule. |
+| req-aws-core-secret-selection-5 | No Contradiction With The Assertion | Proposed | When `expected_account_id` is also set, it must be in the normalised `accounts_allowed`, or the self-test and the run refuse the configuration. | Two statements about the same scope that disagree are an error, not a precedence rule. |
 | req-aws-core-secret-selection-6 | Not Logged As Credential | Proposed | The four keys are scope, not secret material: they are echoed in the run record (`req-aws-collector-selection-9`). The credential values beside them stay redacted as before. | |
-| req-aws-core-secret-selection-7 | Retire Flag | Proposed | `retire_within_selection` is a boolean; absent or `false` is the default. `true` is refused at validation until core honours it (`req-aws-collector-selection-13`), whether or not a narrowing key is set, so there is one rule and no case where it is accepted and ignored. A test asserts a non-boolean is refused and `true` is refused with and without a narrowing key. | Names what it does: it is not `retire`. Authority, budget and a falsifier are still required (`spec-grid-reconcile.md`). |
+| req-aws-core-secret-selection-7 | Retire Flag | Proposed | `retire_within_selection` is not accepted anywhere until core honours it (`req-aws-collector-selection-13`): the settings schema refuses the key, and an envelope carrying it is refused by name, so there is no case where it is accepted and ignored. | Names what it does: it is not `retire`. Authority, budget and a falsifier are still required (`spec-grid-reconcile.md`). |

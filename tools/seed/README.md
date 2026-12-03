@@ -104,12 +104,14 @@ export TF_DATA_DIR="$RUN_DIR/tfdata"                    # per-run plugin and bac
    `unseeded_resources` in the output lists state entries the catalog does not name (attachments, rules: expected).
    Give EC2 and IAM a minute to settle before step 6.
 
-6. **Compare**, in the stack's web container (it holds the collector's read-only secret). The container sees the
+6. **Compare**, in the stack's web container (it holds the collector's read-only secret; `AWS_CORE_RUN_SETTINGS` names
+   a settings file in the run configuration's shape, `AWS_CORE_SECRET_REF` the envelope). The container sees the
    repository at `/app/_dev-plugins/aws_core`, so `$RUN_DIR` (under `tools/seed/out/`) is visible there as it is. The
    catalog is found beside `compare.py` or at the mount path; `SEED_CATALOG` overrides it:
 
    ```
    scripts/dc exec -T \
+     -e AWS_CORE_RUN_SETTINGS=/app/settings.json -e AWS_CORE_SECRET_REF=aws_core:boto_collector \
      -e SEED_EXPECTED=/app/_dev-plugins/aws_core/tools/seed/out/$RUN_ID/expected.json \
      -e SEED_OUT=/app/_dev-plugins/aws_core/tools/seed/out/$RUN_ID/verdict.json web \
      uv run python manage.py shell -c "exec(open('/app/_dev-plugins/aws_core/tools/seed/compare.py').read())"

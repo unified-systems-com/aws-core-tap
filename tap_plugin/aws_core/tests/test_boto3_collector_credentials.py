@@ -19,6 +19,8 @@ from tap_cares.exceptions import SecretValidationError
 from tap_cares.secrets import SecretRef
 from tap_cares.secrets.models import Secret
 
+from .runconfig_support import REF, ENVELOPE_REF, settings
+
 
 def _secret(kind: str, data: dict[str, Any]) -> Secret:
     return Secret(
@@ -32,86 +34,89 @@ def _secret(kind: str, data: dict[str, Any]) -> Secret:
 
 
 _BASE = {"access_key_id": "AKIA", "secret_access_key": "shh"}
-_VALID_ASSUMED = {
-    "role_arn": "arn:aws:iam::123456789012:role/TapAwsCoreCollectorReadOnly",
-    "external_id": "shared-external-id",
-    "base": _BASE,
-    "regions_allowed": ["us-east-1"],
-}
+_ROLE = "arn:aws:iam::123456789012:role/TapAwsCoreCollectorReadOnly"
+_VALID_ASSUMED = {"external_id": "shared-external-id", "base": _BASE, "partition": "aws"}
+_VALID_STATIC = {**_BASE, "partition": "aws"}
+_ASSUME = {"mode": "assume_role", "role_arn": _ROLE, "duration_seconds": None}
+
+
+def _serve(monkeypatch, kind: str, data: dict[str, Any]) -> None:
+    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(kind, data))
 
 
 # --- kind dispatch + schema validation ------------------------------------
 
 
 def test_resolve_accepts_assumed_role_kind(monkeypatch):
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED)))
-    secret = cred.resolve_aws_secret()
+    _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED))
+    secret, data = cred.resolve_run(settings(access=_ASSUME), ENVELOPE_REF)
     assert secret.kind == cred.AWS_ASSUMED_ROLE_KIND
-    assert cred.is_assumed_role(secret.data)
+    assert cred.is_assumed_role(data)
 
 
 def test_resolve_still_accepts_static_kind(monkeypatch):
-    data = {**_BASE, "regions_allowed": ["us-east-1"]}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_SECRET_KIND, data))
-    secret = cred.resolve_aws_secret()
+    _serve(monkeypatch, cred.AWS_SECRET_KIND, dict(_VALID_STATIC))
+    secret, data = cred.resolve_run(settings(), ENVELOPE_REF)
     assert secret.kind == cred.AWS_SECRET_KIND
-    assert not cred.is_assumed_role(secret.data)
+    assert not cred.is_assumed_role(data)
 
 
 def test_resolve_rejects_assumed_role_missing_external_id(monkeypatch):
     # req-aws-core-secret-aws-assumed-role-2: external_id is mandatory.
-    data = {"role_arn": _VALID_ASSUMED["role_arn"], "base": _BASE}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_ASSUMED_ROLE_KIND, data))
+    _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, {"base": _BASE, "partition": "aws"})
     with pytest.raises(SecretValidationError):
-        cred.resolve_aws_secret()
+        cred.resolve_aws_secret(REF)
 
 
 def test_resolve_rejects_assumed_role_missing_base(monkeypatch):
-    data = {"role_arn": _VALID_ASSUMED["role_arn"], "external_id": "x" * 8}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_ASSUMED_ROLE_KIND, data))
+    _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, {"external_id": "x" * 8, "partition": "aws"})
     with pytest.raises(SecretValidationError):
-        cred.resolve_aws_secret()
+        cred.resolve_aws_secret(REF)
 
 
 def test_resolve_rejects_unsupported_kind(monkeypatch):
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret("aws_wat", dict(_BASE)))
+    _serve(monkeypatch, "aws_wat", dict(_VALID_STATIC))
     with pytest.raises(SecretValidationError):
-        cred.resolve_aws_secret()
+        cred.resolve_aws_secret(REF)
 
 
 def test_static_kind_rejects_role_arn(monkeypatch):
-    # additionalProperties:false — a static secret carrying role_arn is invalid,
-    # keeping the two kinds' shapes disjoint (so is_assumed_role is unambiguous).
-    data = {**_BASE, "role_arn": "arn:aws:iam::123456789012:role/R", "regions_allowed": ["us-east-1"]}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_SECRET_KIND, data))
+    # The role is the configuration's (access.role_arn): an envelope carrying role_arn is refused, by name.
+    _serve(monkeypatch, cred.AWS_SECRET_KIND, {**_VALID_STATIC, "role_arn": "arn:aws:iam::123456789012:role/R"})
+    with pytest.raises(SecretValidationError, match="role_arn"):
+        cred.resolve_aws_secret(REF)
+
+
+def test_static_kind_rejects_an_unknown_key(monkeypatch):
+    _serve(monkeypatch, cred.AWS_SECRET_KIND, {**_VALID_STATIC, "colour": "blue"})
     with pytest.raises(SecretValidationError):
-        cred.resolve_aws_secret()
+        cred.resolve_aws_secret(REF)
 
 
-def test_static_kind_accepts_expected_account_id(monkeypatch):
-    # req-aws-core-secret-aws-static-5: assert-on-land is available to the static
-    # kind, not only to assume-role. Before this the strict schema rejected the
-    # field, so declaring it produced a validation failure instead of a guard.
-    data = {**_BASE, "regions_allowed": ["us-east-1"], "expected_account_id": "123456789012"}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_SECRET_KIND, data))
-    secret = cred.resolve_aws_secret()
-    assert secret.data["expected_account_id"] == "123456789012"
+def test_expected_account_id_is_a_setting_on_both_kinds(monkeypatch):
+    # req-aws-core-secret-aws-static-5 / req-aws-core-secret-aws-assumed-role-4: assert-on-land is available to both
+    # kinds, as the configuration's expected_account_id.
+    for kind, envelope, access in (
+        (cred.AWS_SECRET_KIND, _VALID_STATIC, {"mode": "direct"}),
+        (cred.AWS_ASSUMED_ROLE_KIND, _VALID_ASSUMED, _ASSUME),
+    ):
+        _serve(monkeypatch, kind, dict(envelope))
+        _secret_, data = cred.resolve_run(settings(access=access, expected_account_id="123456789012"), ENVELOPE_REF)
+        assert data["expected_account_id"] == "123456789012"
 
 
-def test_static_kind_rejects_malformed_expected_account_id(monkeypatch):
-    # The 12-digit pattern is enforced identically on both kinds — a typo'd or
-    # truncated account id must fail at resolution, not silently never match.
-    data = {**_BASE, "regions_allowed": ["us-east-1"], "expected_account_id": "12345"}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_SECRET_KIND, data))
-    with pytest.raises(SecretValidationError):
-        cred.resolve_aws_secret()
+def test_a_malformed_expected_account_id_is_refused(monkeypatch):
+    # The 12-digit pattern: a typo'd or truncated account id must fail at resolution, not silently never match.
+    _serve(monkeypatch, cred.AWS_SECRET_KIND, dict(_VALID_STATIC))
+    with pytest.raises(cred.CredentialError, match="expected_account_id"):
+        cred.resolve_run(settings(expected_account_id="12345"), ENVELOPE_REF)
 
 
-def test_expected_account_id_shape_is_shared_by_both_kinds():
+def test_the_endpoint_shape_is_shared_by_both_kinds():
     # One fragment feeds both schemas; this fails if they are ever hand-edited apart.
-    static_prop = cred.AWS_STATIC_SCHEMA["properties"]["expected_account_id"]
-    assumed_prop = cred.AWS_ASSUMED_ROLE_SCHEMA["properties"]["expected_account_id"]
-    assert static_prop == assumed_prop
+    for key in ("partition", "use_fips_endpoint"):
+        assert cred.AWS_STATIC_SCHEMA["properties"][key] == cred.AWS_ASSUMED_ROLE_SCHEMA["properties"][key]
+    assert "partition" in cred.AWS_STATIC_SCHEMA["required"] and "partition" in cred.AWS_ASSUMED_ROLE_SCHEMA["required"]
 
 
 def test_is_assumed_role_discriminates():
@@ -152,14 +157,14 @@ class _FakeBase:
 def test_assume_role_session_sends_external_id_and_binds_temp_creds():
     sts = _FakeSTS()
     base = _FakeBase(sts)
-    data = {**_VALID_ASSUMED, "duration_seconds": 1800}
+    data = {**_VALID_ASSUMED, "role_arn": _ROLE, "duration_seconds": 1800}
 
     session = cred.assume_role_session(base, data, "us-east-1", role_session_name="run-xyz", timeout_seconds=5)
 
     assert sts.captured is not None
     assert sts.captured["RoleArn"] == data["role_arn"]
     assert sts.captured["ExternalId"] == "shared-external-id"  # always sent
-    assert sts.captured["RoleSessionName"] == "run-xyz"  # explicit arg wins
+    assert sts.captured["RoleSessionName"] == "run-xyz"  # the caller's, naming its run
     assert sts.captured["DurationSeconds"] == 1800
     # STS client built in the requested region.
     assert base.client_calls[0][0] == "sts"
@@ -170,26 +175,20 @@ def test_assume_role_session_sends_external_id_and_binds_temp_creds():
     assert creds.token == "tmp-token"
 
 
-def test_assume_role_session_defaults_session_name_and_omits_duration():
+def test_assume_role_session_omits_a_null_duration():
     sts = _FakeSTS()
     base = _FakeBase(sts)
 
-    cred.assume_role_session(base, dict(_VALID_ASSUMED), "us-west-2")
+    cred.assume_role_session(base, {**_VALID_ASSUMED, "role_arn": _ROLE, "duration_seconds": None}, "us-west-2", role_session_name="run-1")
 
     assert sts.captured is not None
-    assert sts.captured["RoleSessionName"] == cred.DEFAULT_ROLE_SESSION_NAME
-    assert "DurationSeconds" not in sts.captured  # omitted when unset
+    assert sts.captured["RoleSessionName"] == "run-1"
+    assert "DurationSeconds" not in sts.captured  # null sends none: AWS applies its default
 
 
-def test_assume_role_session_prefers_secret_session_name_over_default():
-    sts = _FakeSTS()
-    base = _FakeBase(sts)
-    data = {**_VALID_ASSUMED, "role_session_name": "from-secret"}
-
-    cred.assume_role_session(base, data, "us-east-1")
-
-    assert sts.captured is not None
-    assert sts.captured["RoleSessionName"] == "from-secret"
+def test_assume_role_session_has_no_default_session_name():
+    with pytest.raises(TypeError):
+        cred.assume_role_session(_FakeBase(_FakeSTS()), {**_VALID_ASSUMED, "role_arn": _ROLE}, "us-east-1")  # type: ignore[call-arg]
 
 
 # --- assert-on-land --------------------------------------------------------
@@ -204,30 +203,28 @@ def test_account_mismatch_error():
     assert "999999999999" in msg and "123456789012" in msg
 
 
-# --- collection selection keys (req-aws-core-secret-selection) --------------------------------------------
-
-
-@pytest.mark.spec("req-aws-core-secret-selection-2")
-def test_both_kinds_share_one_selection_fragment_and_still_refuse_other_keys():
-    for schema in (cred.AWS_STATIC_SCHEMA, cred.AWS_ASSUMED_ROLE_SCHEMA):
-        for key, spec in cred._SELECTION_PROPS.items():
-            assert schema["properties"][key] is spec
-        assert schema["additionalProperties"] is False
+# --- collection selection settings (req-aws-core-secret-selection) ---------------------------------------
 
 
 @pytest.mark.spec("req-aws-core-secret-selection-1")
-def test_a_secret_without_selection_keys_validates_as_before(monkeypatch):
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED)))
-    assert cred.resolve_aws_secret().kind == cred.AWS_ASSUMED_ROLE_KIND
+def test_settings_without_narrowing_validate(monkeypatch):
+    _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED))
+    _secret_, data = cred.resolve_run(settings(access=_ASSUME), ENVELOPE_REF)
+    assert data["include_types"] is None and data["accounts_allowed"] is None
 
 
 @pytest.mark.spec("req-aws-core-secret-selection-3")
 @pytest.mark.parametrize("kind", [cred.AWS_SECRET_KIND, cred.AWS_ASSUMED_ROLE_KIND])
-def test_both_kinds_accept_valid_selection_keys(monkeypatch, kind):
-    base = dict(_VALID_ASSUMED) if kind == cred.AWS_ASSUMED_ROLE_KIND else {**_BASE, "regions_allowed": ["us-east-1"]}
-    data = {**base, "include_types": ["ec2:*", "*:*_policy"], "exclude_types": ["ec2:vpc"], "accounts_allowed": ["123456789012"]}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(kind, data))
-    assert cred.resolve_aws_secret().data["include_types"] == ["ec2:*", "*:*_policy"]
+def test_both_kinds_run_with_valid_selection_settings(monkeypatch, kind):
+    assumed = kind == cred.AWS_ASSUMED_ROLE_KIND
+    _serve(monkeypatch, kind, dict(_VALID_ASSUMED if assumed else _VALID_STATIC))
+    narrowed = settings(
+        access=_ASSUME if assumed else {"mode": "direct"},
+        include_types=["ec2:*", "*:*_policy"],
+        exclude_types=["ec2:vpc"],
+        accounts_allowed=["123456789012"],
+    )
+    assert cred.resolve_run(narrowed, ENVELOPE_REF)[1]["include_types"] == ["ec2:*", "*:*_policy"]
 
 
 @pytest.mark.spec("req-aws-core-secret-selection-3")
@@ -242,33 +239,28 @@ def test_both_kinds_accept_valid_selection_keys(monkeypatch, kind):
         {"accounts_allowed": ["12345"]},
     ],
 )
-def test_a_selection_outside_the_grammar_is_refused_at_validation(monkeypatch, bad):
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_ASSUMED_ROLE_KIND, {**_VALID_ASSUMED, **bad}))
-    with pytest.raises(SecretValidationError):
-        cred.resolve_aws_secret()
+def test_a_selection_outside_the_grammar_is_refused(monkeypatch, bad):
+    _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED))
+    with pytest.raises(cred.CredentialError):
+        cred.resolve_run(settings(access=_ASSUME, **bad), ENVELOPE_REF)
 
 
 @pytest.mark.spec("req-aws-core-secret-selection-5")
-def test_expected_account_id_outside_accounts_allowed_is_refused(monkeypatch):
-    data = {**_VALID_ASSUMED, "expected_account_id": "210987654321", "accounts_allowed": ["123456789012"]}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_ASSUMED_ROLE_KIND, data))
-    with pytest.raises(SecretValidationError, match="expected_account_id"):
-        cred.resolve_aws_secret()
+def test_expected_account_id_outside_accounts_allowed_is_refused():
+    from tap_plugin.aws_core.collectors.boto3_collector.selection import SelectionError, parse_selection
+
+    with pytest.raises(SelectionError, match="expected_account_id"):
+        parse_selection(settings(expected_account_id="210987654321", accounts_allowed=["123456789012"]))
 
 
 @pytest.mark.spec("req-aws-core-secret-selection-7")
 @pytest.mark.spec("req-aws-collector-selection-13")
-@pytest.mark.parametrize("extra", [{}, {"include_types": ["ec2:*"]}])
-def test_retire_within_selection_true_is_refused_naming_tap_1156(monkeypatch, extra):
-    data = {**_VALID_ASSUMED, "retire_within_selection": True, **extra}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_ASSUMED_ROLE_KIND, data))
-    with pytest.raises(SecretValidationError, match="tap#1156"):
-        cred.resolve_aws_secret()
-
-
-@pytest.mark.spec("req-aws-core-secret-selection-7")
-def test_retire_within_selection_must_be_a_boolean(monkeypatch):
-    data = {**_VALID_ASSUMED, "retire_within_selection": "yes"}
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: _secret(cred.AWS_ASSUMED_ROLE_KIND, data))
-    with pytest.raises(SecretValidationError):
-        cred.resolve_aws_secret()
+def test_retire_within_selection_is_not_a_setting(monkeypatch):
+    # Refused until core honours it (tap#1156): the settings schema has no such key, and an envelope carrying it is
+    # refused by name.
+    _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED))
+    with pytest.raises(cred.CredentialError):
+        cred.resolve_run({**settings(access=_ASSUME), "retire_within_selection": False}, ENVELOPE_REF)
+    _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, {**_VALID_ASSUMED, "retire_within_selection": True})
+    with pytest.raises(SecretValidationError, match="retire_within_selection"):
+        cred.resolve_aws_secret(REF)

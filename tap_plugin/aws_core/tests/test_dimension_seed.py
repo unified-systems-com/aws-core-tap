@@ -58,7 +58,7 @@ def test_the_cloud_node_is_computing_cores_now_and_the_renamed_keys_keep_their_i
 
 # Keys core declares itself (its own seeds): aws_core's GRIFT seeds carry them, but they are not
 # aws_core's vocabulary to declare.
-# tap_cares: core's own key, which the seeded run configuration carries (grift/run-configuration.grift.json).
+# tap_cares: core's own key, which the run configuration this plugin seeded through v0.10.x carried.
 CORE_KEYS = {"tap.meta", "tap.graph", "tap_cares"}
 PLUGIN = Path(__file__).resolve().parent.parent
 

@@ -43,7 +43,6 @@ from typing import TYPE_CHECKING, Any
 
 from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionError
 
-from tap_cares import NOT_CONFIGURABLE
 from tap_cares.collectors import (
     CollectorBase,
     CollectorDocRef,
@@ -52,6 +51,7 @@ from tap_cares.collectors import (
     check_fail,
     check_pass,
 )
+from tap_cares.collectors.config import CollectorConfig
 from tap_cares.exceptions import (
     SecretError,
     SecretNotFoundError,
@@ -90,7 +90,7 @@ from .containment import (
     surface_of,
 )
 from .credentials import (
-    AWS_SECRET_REF,
+    KIND_SCHEMAS,
     CredentialError,
     account_mismatch_error,
     assume_role_session,
@@ -101,9 +101,11 @@ from .credentials import (
     client_factory,
     fips_requested,
     is_assumed_role,
-    resolve_aws_secret,
+    liveness_region,
     resolve_partition,
     resolve_regions,
+    resolve_run,
+    secret_ref_of,
 )
 from .customfns import build_custom_fn_registry
 from .ecs import CONTAINER_TYPE as ECS_CONTAINER_TYPE
@@ -145,6 +147,8 @@ from .regions import (
 from .rgta import rgta_resource_type_filters, sweep_tags
 from .route53_records import walk_of as route53_walk_of
 from .route53_records import withhold_unreplaced_zone_routes
+from .run_settings import CONFIG_SCHEMA as SETTINGS_SCHEMA
+from .run_settings import SCHEMA_VERSION as SETTINGS_SCHEMA_VERSION
 from .selection import (
     SelectionError,
     apply_type_selection,
@@ -172,6 +176,7 @@ _SITE_EDGE_DROPPED = "9072"
 _SITE_GRIFT_SUBMITTED = "18fc"
 _SITE_RUN_COMPLETED = "2de7"
 _SITE_ABORT_SECRET = "2d64"
+_SITE_ABORT_CONFIGURATION = "3064"
 _SITE_ABORT_REGIONS = "b528"
 _SITE_ABORT_IDENTITY = "0623"
 _SITE_ABORT_ACCOUNT_MISMATCH = "005c"
@@ -349,12 +354,18 @@ def _anchor_name(anchor: Mapping[str, Any]) -> str:
 class Boto3Collector(CollectorBase):
     """AWS resource collector — manifest-driven, single account, no deletes."""
 
-    # The run-configuration declaration core requires of every collector class (req-tap-cares-runconfig-schema,
-    # req-aws-collector-runtime-8). Nothing is configurable per run: the account, regions, partition and
-    # collection selection are read from the credential envelope, as before, so the collector has exactly one
-    # configuration, the one this plugin seeds (grift/run-configuration.grift.json). One run at a time: two
-    # overlapping runs of the same account would race each other's surfaces and retirements.
-    RUN_CONFIGURATION = NOT_CONFIGURABLE
+    # The run configuration (req-aws-collector-run-configuration, req-tap-cares-runconfig-schema): the regions, the
+    # role to assume, the expected account, the selection, the findings trims, the compliance projections and
+    # credential-report generation are settings of the configuration a run is given (run_settings.CONFIG_SCHEMA), read
+    # from `self.config.settings`; the configuration's `secret_ref` names the envelope, which holds the credential, its
+    # partition and the FIPS choice (credentials.KIND_SCHEMAS). The plugin seeds no configuration: every setting is a
+    # fact of the deployment (req-tap-cares-runconfig-mode-switch).
+    CONFIG_SCHEMA = SETTINGS_SCHEMA
+    CONFIG_SCHEMA_VERSION = SETTINGS_SCHEMA_VERSION
+    SECRET_KINDS = KIND_SCHEMAS
+    # Two runs of one configuration read the same account into the same rows: they would race each other's surfaces
+    # and retirements, so one at a time. Two configurations are refused together too: they may name the same account
+    # (another region list, another selection), and nothing here can tell beforehand that they do not.
     OVERLAP_WITHIN_CONFIGURATION = False
     OVERLAP_ACROSS_CONFIGURATIONS = False
 
@@ -577,16 +588,23 @@ class Boto3Collector(CollectorBase):
         self._ctx.report.info(_SITE_RUN_STARTED, "RUN_STARTED", "AWS Core collection started.")
         run_started = datetime.now(UTC)
 
-        # --- credentials / region scope / account identity (unrecoverable) ---
+        # --- credentials / run configuration / region scope / account identity (unrecoverable) ---
+        # The envelope the configuration names, and the configuration's settings beside it (req-aws-collector-run-
+        # configuration): neither falls back to the other, and an envelope still carrying a run setting is refused.
         try:
-            secret = resolve_aws_secret(AWS_SECRET_REF)
+            _secret, data = resolve_run(self.config.settings, self.config.secret_ref)
         except SecretError as exc:
             self._abort(
                 _SITE_ABORT_SECRET,
                 "SECRET_UNUSABLE",
                 f"AWS secret unusable: {exc}",
             )
-        data = dict(secret.data)
+        except CredentialError as exc:
+            self._abort(
+                _SITE_ABORT_CONFIGURATION,
+                "RUN_CONFIGURATION_UNUSABLE",
+                f"AWS run configuration unusable: {exc}",
+            )
         try:
             regions = resolve_regions(data)
         except CredentialError as exc:
@@ -661,6 +679,10 @@ class Boto3Collector(CollectorBase):
                 "ACCOUNT_NOT_SELECTED",
                 f"resolved AWS account {account_id} is not in accounts_allowed; nothing was collected",
             )
+        # The rotation contract (req-tap-cares-runconfig-credential-5): this configuration's previous run reached an
+        # account, and a credential replaced at the same secret_ref must reach the same one. Core refuses the run
+        # (misconfigured, before any batch) when it does not, and stamps the account on every batch when it does.
+        ctx.confirm_account(account_id)
         self._ctx.report.info(
             _SITE_IDENTITY,
             "IDENTITY_RESOLVED",
@@ -1623,12 +1645,31 @@ class Boto3Collector(CollectorBase):
         return None
 
     @classmethod
-    def self_test(cls) -> CollectorSelfTestResult:
+    def self_test(cls, config: CollectorConfig) -> CollectorSelfTestResult:
+        """Whether a run of ``config`` can start: its envelope, its settings, its partition, the compliance projections
+        it turns on, and AWS answering for its credential (req-tap-cares-runconfig-self-test-1)."""
         checks = []
 
-        # 1. Secret resolves and is the right kind/shape.
+        # 1. The configuration names an envelope, which resolves and is the right kind/shape, with no run setting left
+        #    in it.
         try:
-            secret = resolve_aws_secret(AWS_SECRET_REF)
+            secret_ref_of(config.secret_ref)
+        except CredentialError as exc:
+            checks.append(
+                check_fail(
+                    "AWS_SECRET_PRESENT",
+                    str(exc),
+                    readiness_status=CollectorReadinessStatus.UNCONFIGURED,
+                    docs=_DOCS,
+                )
+            )
+            return CollectorSelfTestResult.from_checks(
+                checks,
+                summary="AWS collector run configuration names no secret.",
+                docs=_DOCS,
+            )
+        try:
+            _secret, data = resolve_run(config.settings, config.secret_ref)
         except SecretNotFoundError as exc:
             checks.append(
                 check_fail(
@@ -1657,6 +1698,23 @@ class Boto3Collector(CollectorBase):
                 summary="AWS collector secret is malformed.",
                 docs=_DOCS,
             )
+        except CredentialError as exc:
+            checks.append(
+                check_pass("AWS_SECRET_VALID", "AWS collector secret resolves and is the expected kind.", docs=_DOCS)
+            )
+            checks.append(
+                check_fail(
+                    "AWS_RUN_CONFIGURATION",
+                    str(exc),
+                    readiness_status=CollectorReadinessStatus.MISCONFIGURED,
+                    docs=_DOCS,
+                )
+            )
+            return CollectorSelfTestResult.from_checks(
+                checks,
+                summary="AWS collector run configuration is not usable.",
+                docs=_DOCS,
+            )
         checks.append(
             check_pass(
                 "AWS_SECRET_VALID",
@@ -1665,8 +1723,28 @@ class Boto3Collector(CollectorBase):
             )
         )
 
+        # 1b. The selection is coherent (grammar, account forms, the contradiction with expected_account_id).
+        try:
+            parse_selection(data)
+        except SelectionError as exc:
+            checks.append(
+                check_fail(
+                    "AWS_RUN_CONFIGURATION",
+                    f"Collection selection unusable: {exc}",
+                    readiness_status=CollectorReadinessStatus.MISCONFIGURED,
+                    docs=_DOCS,
+                )
+            )
+            return CollectorSelfTestResult.from_checks(
+                checks,
+                summary="AWS collector run configuration is not usable.",
+                docs=_DOCS,
+            )
+        checks.append(
+            check_pass("AWS_RUN_CONFIGURATION", "AWS collector run configuration fits its envelope.", docs=_DOCS)
+        )
+
         # 2. Region scope is defined.
-        data = dict(secret.data)
         try:
             regions = resolve_regions(data)
         except CredentialError as exc:
@@ -1692,7 +1770,7 @@ class Boto3Collector(CollectorBase):
             )
         )
 
-        # 2b. Partition is coherent (regions, declared partition, role ARN) and supported.
+        # 2b. Partition is coherent (the envelope's partition, the regions, the role ARN) and supported.
         try:
             partition = resolve_partition(data, regions)
         except CredentialError as exc:
@@ -1766,22 +1844,25 @@ class Boto3Collector(CollectorBase):
                     )
                 )
 
-        # 3. Read-only reachability: STS within budget. For the assumed-role
-        #    kind this also performs the AssumeRole (proving the cross-account
-        #    trust is wired) before the GetCallerIdentity probe.
+        # 3. Read-only reachability: STS within budget, in the envelope's partition's home region, so the envelope
+        #    alone decides where the credential is sent (liveness_region; the destination rule). For an assume_role
+        #    configuration this also performs the AssumeRole (proving the cross-account trust is wired) before the
+        #    GetCallerIdentity probe; the session is named for the self-test's job, as a run's is for its own.
+        sts_region = liveness_region(data)
         try:
             if is_assumed_role(data):
                 session = assume_role_session(
                     build_session(base_creds(data)),
                     data,
-                    regions[0],
+                    sts_region,
+                    role_session_name=f"tap-aws-core-{config.collection_job_entity_id}",
                     timeout_seconds=cls.SELF_TEST_LIVE_CHECK_TIMEOUT_SECONDS,
                 )
             else:
                 session = build_session(data)
             account_id = caller_account_id(
                 session,
-                regions[0],
+                sts_region,
                 timeout_seconds=cls.SELF_TEST_LIVE_CHECK_TIMEOUT_SECONDS,
             )
         except (BotoCoreError, ClientError) as exc:

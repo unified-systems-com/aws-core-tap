@@ -25,6 +25,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.landing_zone import GUARDDUT
 from .test_landing_zone import EAST, MGMT, REGIONS, WEST, _err, _one, collect
 from .test_security_findings import with_findings
 from tap_plugin.aws_core.tests.run_context_support import run_with_context
+from tap_plugin.aws_core.tests.runconfig_support import install
 
 STARTED = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 WATERMARK = "2026-11-19T11:45:00Z"
@@ -101,11 +102,10 @@ def test_two_runs_carry_the_watermark_on_the_batch_node(monkeypatch: pytest.Monk
     """The importer stores the document's ``batch_node.metadata`` on ``Batch.metadata``; the next run reads it from
     the most recent closed batch of this collector, filters on it, and carries forward a key it did not refresh."""
     from tap_plugin.aws_core.collectors.boto3_collector import collector as collector_mod
-    from tap_plugin.aws_core.collectors.boto3_collector import credentials as cred
     from tap_plugin.aws_core.collectors.boto3_collector.collector import _SOURCE, Boto3Collector
 
     from tap_cares.secrets.models import Secret, SecretRef
-    from tap_cares.tests.fakes import fake_config
+    from tap_plugin.aws_core.tests.runconfig_support import fake_config
     from tap_grid.models import Batch
 
     from .test_landing_zone import _Session
@@ -132,7 +132,7 @@ def test_two_runs_carry_the_watermark_on_the_batch_node(monkeypatch: pytest.Monk
         metadata={},
         source_path=Path("/dev/null"),
     )
-    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: secret)
+    install(monkeypatch, secret)
     monkeypatch.setattr(collector_mod, "caller_account_id", lambda *a, **k: MGMT)
 
     assert read_through_of(_SOURCE) == {}

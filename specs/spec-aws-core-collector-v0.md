@@ -100,8 +100,9 @@ no encrypted secrets) are inherited as v0 fences.
 | req-aws-collector-network-analyzer | [Network Analyzer Paths](#network-analyzer-paths) | In Development | A Network Access Analyzer finding is a node and the middle of a compound edge from its path's first component to its last; a Reachability Analyzer analysis that found a path is the middle of its own; the hops are path edges; a finding is dated by its analysis |
 | req-aws-collector-credentials | [Credential Resolution](#credential-resolution) | Approved for Development | `tap_cares` secret, `aws_static_access_key`, single account |
 | req-aws-collector-runtime | [Collector Runtime Integration](#collector-runtime-integration) | Approved for Development | `CollectorBase` pipeline; mirrors the KSI reference collector |
+| req-aws-collector-run-configuration | [Run Configuration](#run-configuration) | Proposed | `CONFIG_SCHEMA` v1: regions, access (direct or assume a role), expected account, selection, findings trims, compliance projections and credential-report generation, every one required; the envelope keeps the credential, its partition and the FIPS choice; the plugin seeds no configuration and removes the one v0.10.x seeded |
 | req-aws-collector-regions | [Region Iteration And Resilience](#region-iteration-and-resilience) | Approved for Development | Classify-and-skip; bounded throttle backoff |
-| req-aws-collector-selection | [Collection Selection](#collection-selection) | Proposed | A run collects only the types and accounts the credential's `include_types`, `exclude_types` and `accounts_allowed` select; an unselected type or account is unobserved, never empty, and retires nothing; the effective selection is echoed in every run |
+| req-aws-collector-selection | [Collection Selection](#collection-selection) | Proposed | A run collects only the types and accounts its run configuration's `include_types`, `exclude_types` and `accounts_allowed` select; an unselected type or account is unobserved, never empty, and retires nothing; the effective selection is echoed in every run |
 | req-aws-collector-partition | [AWS Partitions](#aws-partitions) | Implemented | Commercial and GovCloud: partition derived from the region scope, refused when mixed or unsupported; partition-aware ARNs and global-service routing; CloudFront degrade; FIPS opt-in; entries a partition does not offer are marked per entry in the manifest (`not_offered`) and kept honest by a test against the newest wave 0 record |
 | req-aws-collector-outcome | [Listing Outcomes And Client Posture](#listing-outcomes-and-client-posture) | Approved for Development | A listing that yields nothing for a named reason that is not a failed call (`not_configured`, `unsupported_in_partition`, `throttled`) is a recorded result and never a complete-empty observation; one `Config` for timeouts and retries |
 | req-aws-collector-grift-batch | [GRIFT Batch Assembly](#grift-batch-assembly) | Approved for Development | One batch/run; provenance; no deletion semantics |
@@ -1390,21 +1391,19 @@ collector never reads credential files directly.
 
 #### Implementation
 
-- The collector resolves a secret via `resolve_secret(SecretRef(scope="aws_core",
-  key=<configured>))` and validates it is `kind: aws_static_access_key` with the
-  required `data` fields, using `require_secret_kind(...)` with an `aws_core`-owned
-  JSON Schema (consumer-side validation, `req-tap-cares-secrets-validation-2`).
-- Accepted `data`: `access_key_id`, `secret_access_key`, optional
-  `session_token`, optional `region` (single), optional `regions_allowed`
-  (list). The kind shape and its `aws_core`-owned schema are specified in
-  `spec-aws-core-secrets.md` (`req-aws-core-secret-aws-static`).
-- Region scope is operator-owned and carried on the secret: a non-empty
-  `data.regions_allowed` scopes regional collection to exactly those regions; absent,
-  the singular `data.region` is the sole swept region; with neither, the run
-  fails visibly (one region is required to collect). Global-scope services are
-  collected once regardless. A manifest/run-configuration region source is a
-  deferred seam — not in the make-it-work path — and would override the secret
-  default when introduced.
+- The collector resolves the envelope its run configuration's `secret_ref` names
+  (`resolve_secret(SecretRef(scope, key))` of `scope:key`, `req-aws-collector-run-configuration`)
+  and validates its `kind` and `data` with `require_secret_kind(...)` against the
+  `aws_core`-owned schema of that kind (consumer-side validation,
+  `req-tap-cares-secrets-validation-2`). The collector declares both kinds and their
+  schemas to core as `SECRET_KINDS`, so core checks the same at save and at run start.
+- Accepted `data`: the credential, `partition` (required) and optional
+  `use_fips_endpoint`, as the kinds in `spec-aws-core-secrets.md` specify
+  (`req-aws-core-secret-aws-static`, `req-aws-core-secret-aws-assumed-role`). An
+  envelope still carrying a run setting is refused by name
+  (`req-aws-core-secret-moved-settings`).
+- Region scope is the run configuration's `regions` (`req-aws-collector-regions-5`).
+  Global-scope services are collected once regardless.
 - A missing or malformed secret fails the run visibly with a structured,
   redacted error (`req-tap-cares-secrets-redaction-3`); it never logs secret
   material and never disables the collector capability.
@@ -1414,10 +1413,11 @@ collector never reads credential files directly.
     credentials (our own account).
   - `aws_assumed_role` — **cross-account**: build a base session from
     `data.base`, attach the audit ledger to it, call `sts:AssumeRole(RoleArn,
-    ExternalId, RoleSessionName, DurationSeconds?)`, and build the working
-    session from the returned short-lived credentials. The existing
-    `GetCallerIdentity` reachability probe doubles as the assert-on-land check
-    against `data.expected_account_id` when present. The kind shape and its
+    ExternalId, RoleSessionName, DurationSeconds?)` with the configuration's
+    `access.role_arn` and `access.duration_seconds` and the envelope's External
+    ID, and build the working session from the returned short-lived credentials.
+    The existing `GetCallerIdentity` reachability probe doubles as the
+    assert-on-land check against the configuration's `expected_account_id` when set. The kind shape and its
     `aws_core`-owned schema are specified in `spec-aws-core-secrets.md`
     (`req-aws-core-secret-aws-assumed-role`).
 - v0 collects a single account per run. The assumed-role kind lifts the
@@ -1446,7 +1446,7 @@ The collector is an ordinary `CollectorBase` implementation registered with
 
 #### Implementation
 
-- A `CollectorBase` subclass implementing `run(self, ctx)` and `self_test()`.
+- A `CollectorBase` subclass implementing `run(self, ctx)` and `self_test(config)`.
   It reports only through the run context core hands it (`req-tap-cares-run-report`),
   bound to `self._ctx` for the run so the helpers report without threading it.
 - `run(self, ctx)` pipeline: resolve credentials → load+validate manifest → for each
@@ -1459,10 +1459,12 @@ The collector is an ordinary `CollectorBase` implementation registered with
   raises, so the run closes `failed`. A per-entry skip stays a warning and a
   not-complete completeness surface; it does not end the scope `partial`, which
   would also withhold every retirement the complete surfaces license.
-- `self_test()`: validate the secret resolves and is the right kind, and probe
-  read-only reachability via STS `GetCallerIdentity` (cheap, no resource
-  permissions required), within the bounded self-test latency budget
-  (`req-tap-cares-collector-self-test-12`).
+- `self_test(config)`: validate the envelope the configuration names resolves and
+  is the right kind, that the settings fit it (`AWS_RUN_CONFIGURATION`), the region
+  scope and the partition, and probe read-only reachability via STS
+  `GetCallerIdentity` (cheap, no resource permissions required) in the envelope's
+  partition's home region, within the bounded self-test latency budget
+  (`req-tap-cares-collector-self-test-12`, `req-tap-cares-runconfig-self-test-1`).
 - Structured diagnostics via `ctx.report.info` / `warn` / `error` with
   4-hex site tokens minted by `scripts/log-site-id` and held unique per the
   repo-wide site-uniqueness test.
@@ -1489,14 +1491,120 @@ replicated. This trust-tier distinction is carried forward as a build-skill axis
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-collector-runtime-1 | CollectorBase Subclass | Approved for Development | The collector subclasses `CollectorBase`, implements `run(self, ctx)` and `self_test()`. | |
+| req-aws-collector-runtime-1 | CollectorBase Subclass | Approved for Development | The collector subclasses `CollectorBase`, implements `run(self, ctx)` and `self_test(config)`. | `self_test` takes the run's `CollectorConfig` from v0.11 (aws-core-tap#326, #327). |
 | req-aws-collector-runtime-2 | Sole Mutation Path | Approved for Development | The only grid write is `self.submit_grift`; the collector never writes `CollectionJob` or the ORM. | |
 | req-aws-collector-runtime-3 | Framework Failure Protocol | Approved for Development | Unrecoverable conditions record a structured error and raise; the task body owns the terminal patch. | |
 | req-aws-collector-runtime-4 | Dual-Existence Registration | Approved for Development | Registered in `apps.py` via `register_collector(...)`. | |
-| req-aws-collector-runtime-5 | Self-Test Reachability | Approved for Development | `self_test()` validates the secret and probes STS `GetCallerIdentity` within budget. | |
+| req-aws-collector-runtime-5 | Self-Test Reachability | Approved for Development | `self_test(config)` validates the envelope and the settings and probes STS `GetCallerIdentity` within budget, in the envelope's partition. | |
 | req-aws-collector-runtime-6 | No Paranoid Layer | Approved for Development | The trusted-input posture is documented; the KSI paranoid safety layer is intentionally not replicated. | |
 | req-aws-collector-runtime-7 | No Per-Service Class | Approved for Development | Exactly one `CollectorBase` subclass for all of AWS; no per-service subclasses; reuse via composed collaborators. | The invariant that keeps the build-skill a config generator. |
-| req-aws-collector-runtime-8 | One Not-Configurable Run Configuration | Implemented | `Boto3Collector` declares `RUN_CONFIGURATION = NOT_CONFIGURABLE` with `OVERLAP_WITHIN_CONFIGURATION` and `OVERLAP_ACROSS_CONFIGURATIONS` both False (TAP 0.6.0, req-tap-cares-runconfig-schema): the account, regions, partition and collection selection stay in the credential envelope, so nothing is configurable per run, and one run at a time keeps two runs of an account from racing each other's surfaces. The plugin seeds the collector's one `not_configurable` run configuration and its `CONFIGURES` edge (`grift/run-configuration.grift.json`, bundle `run_configuration`); a Schedule targets that configuration, not the collector. | TAP 0.6.0 reset. Moving run settings out of the envelope into a configurable schema is a later, separate decision. `tests/test_run_configuration.py`. |
+| req-aws-collector-runtime-8 | One Not-Configurable Run Configuration | Superseded | Superseded by `req-aws-collector-run-configuration` (owner ruling 2026-12-03, cares-config Q48). Until then `Boto3Collector` declared `RUN_CONFIGURATION = NOT_CONFIGURABLE` with `OVERLAP_WITHIN_CONFIGURATION` and `OVERLAP_ACROSS_CONFIGURATIONS` both False (TAP 0.6.0, req-tap-cares-runconfig-schema): the account, regions, partition and collection selection stay in the credential envelope, so nothing is configurable per run, and one run at a time keeps two runs of an account from racing each other's surfaces. The plugin seeds the collector's one `not_configurable` run configuration and its `CONFIGURES` edge (`grift/run-configuration.grift.json`, bundle `run_configuration`); a Schedule targets that configuration, not the collector. | TAP 0.6.0 reset. The release that made the collector configurable deletes that seed (`req-aws-collector-run-configuration-4`). |
+
+### Run Configuration
+----
+RID: `req-aws-collector-run-configuration`
+
+Status: `Proposed`
+
+Owner ruling 2026-12-03 (cares-config Q48): the boto3 collector is configurable, so its run settings leave the
+credential envelope. Core's contract is `tap_cares/specs/spec-tap-cares-run-configuration.md`
+(`req-tap-cares-runconfig-schema`, `-credential`, `-mode-switch`, `-boot`); this is the collector's side of it.
+
+#### Implementation
+
+- `Boto3Collector` declares `CONFIG_SCHEMA` (`collectors/boto3_collector/run_settings.py`, `$id`
+  `https://unified-systems-com.github.io/aws-core-tap/schemas/boto3_run_configuration.schema.json`),
+  `CONFIG_SCHEMA_VERSION = 1`, `SECRET_KINDS` (both AWS kinds with their schemas, `credentials.KIND_SCHEMAS`), and
+  `OVERLAP_WITHIN_CONFIGURATION = OVERLAP_ACROSS_CONFIGURATIONS = False`: two runs of one account would race each
+  other's surfaces and retirements, and two configurations may name the same account, which nothing can tell
+  beforehand.
+- The settings, every one required, so no choice is inferred from absence:
+
+  | Setting | Type | Meaning |
+  | --- | --- | --- |
+  | `regions` | non-empty, duplicate-free array of region names | The regions a run reads, all in the envelope's partition |
+  | `access` | `oneOf`, discriminated by `mode` | `{"mode": "direct"}` runs on an `aws_static_access_key` envelope; `{"mode": "assume_role", "role_arn": <IAM role ARN>, "duration_seconds": <900..43200 or null>}` runs on an `aws_assumed_role` envelope; `null` duration sends none and AWS applies its one hour |
+  | `expected_account_id` | 12-digit string or null | Assert-on-land; null makes no assertion |
+  | `include_types`, `exclude_types` | non-empty array of type patterns, or null | Selection (`req-aws-collector-selection`); null does not narrow |
+  | `accounts_allowed` | non-empty array of account references, or null | The accounts a run may read; null allows the one the credential reaches |
+  | `findings_max_per_region`, `findings_read_budget_seconds` | integer of at least 1, or null | Findings trims; null is no limit (`req-aws-core-secret-findings-settings`) |
+  | `inspector_finding_types` | non-empty array of Inspector finding types, or null | null reads every type |
+  | `inspector_compliance_findings`, `ssm_compliance_findings` | boolean | The compliance_core projections |
+  | `generate_credential_report` | boolean | `iam:GenerateCredentialReport` before the read (`req-aws-core-secret-credential-report`) |
+
+  The bounds are AWS's own (a session's duration, a region name's shape) or the ones the keys carried in the
+  envelope (a list is never empty, a limit is at least 1); none is a cap of this plugin's choosing.
+- **The envelope.** The configuration's `secret_ref` names an `aws_core` envelope of either kind. It holds the
+  credential, its `partition` and `use_fips_endpoint`, and on the assumed-role kind the External ID; these stay
+  because a liveness check needs them (`req-aws-core-secret-aws-static-6`): the self-test's STS call goes to the
+  partition's home region (`credentials.liveness_region`), whatever the configuration's regions are. A key that
+  moved is refused in the envelope by name (`req-aws-core-secret-moved-settings`).
+- **Reading.** `run` and `self_test` read `self.config.settings` / `config.settings` and `secret_ref` through
+  `credentials.resolve_run`, which validates the settings, requires `access.mode` to name the envelope's kind, and
+  sets the two side by side for the helpers; neither source falls back to the other. A run whose settings do not fit
+  ends `RUN_CONFIGURATION_UNUSABLE` before any AWS call; a self-test fails `AWS_RUN_CONFIGURATION`.
+- **The rotation contract** (`req-tap-cares-runconfig-credential-5`): once STS resolves the account and the
+  assertion and selection pass, the run calls `ctx.confirm_account(account_id)`, so a credential replaced at the
+  same `secret_ref` that reaches another account is refused `misconfigured` by core before any batch.
+- **Falsifiers** probe with the revision the run being reconciled used: its lifecycle batch's
+  `metadata.run_configuration.history_id` names the `RunConfiguration` history row (`falsifiers.run_configuration_of`),
+  whose settings and `secret_ref` resolve exactly as a run's do. A batch that names no revision answers
+  `UNDETERMINED(errored)`.
+- **Seeds.** The plugin seeds no configuration: every setting, and the `secret_ref`, is a fact of the deployment
+  (a configurable component's plugin seeds none unless it seeds a default, `req-tap-cares-runconfig-boot`). The
+  `run_configuration` bundle (`grift/run-configuration.grift.json`) is one batch under a new batch id, so an install
+  that imported the v0 batch applies it rather than skipping it. Its only content is a GRIFT `deletes` entry for the
+  not-configurable configuration v0.10.x seeded (`01a225b2-d0dc-7624-bea7-324a1034415d`), with `on_missing` and
+  `on_tombstoned` both `ignore` (`req-tap-cares-runconfig-mode-switch-1`; owner ruling Q122a, 2026-12-03: follow core's
+  spec). Deleting the configuration tombstones its `CONFIGURES` edge. A schedule that targeted it fails loudly until it
+  is retargeted (`-mode-switch-3`); the plugin ships no schedule.
+  **Known core gap (unified-systems-com/tap#1502).** On tap 0.6.4, boot imports plugin seeds as `tap_bootloader`,
+  whose role excludes `grid.delete` by rule (`tap_auth.roles.json`). So on an install that holds the old
+  configuration, the bundle is refused (`execution_failed`: "actor lacks capability 'grid.delete'") and that boot's
+  population fails. A fresh install has nothing to delete and seeds cleanly. Until core grants the path, the old
+  configuration on such an install stays: core flags it contradictory and refuses a run of it (`-mode-switch-2`). A
+  strict xfail (`tests/test_run_configuration.py::test_boot_can_seed_the_0_11_bundle_on_a_grid_that_ran_0_10`) turns
+  red when core grants it.
+- **Configuring it.** An operator creates configurations through the editor, the API or a boot profile
+  `configurations` entry (`req-tap-cares-runconfig-boot`), for example:
+
+  ```json
+  {
+    "entity_id": "<author-minted UUIDv7>",
+    "collector": "aws_core:boto3",
+    "name": "GovCloud production",
+    "description": "The production account, both GovCloud regions.",
+    "enabled": true,
+    "secret": "aws_core:boto_collector",
+    "settings": {
+      "regions": ["us-gov-west-1", "us-gov-east-1"],
+      "access": {"mode": "assume_role", "role_arn": "arn:aws-us-gov:iam::111122223333:role/TapAwsCoreCollectorReadOnly", "duration_seconds": null},
+      "expected_account_id": "111122223333",
+      "include_types": null,
+      "exclude_types": null,
+      "accounts_allowed": null,
+      "findings_max_per_region": null,
+      "findings_read_budget_seconds": null,
+      "inspector_finding_types": null,
+      "inspector_compliance_findings": false,
+      "ssm_compliance_findings": false,
+      "generate_credential_report": false
+    }
+  }
+  ```
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-aws-collector-run-configuration-1 | Declared And Accepted | Proposed | `assert_config_schema(Boto3Collector)` passes: a configurable declaration with the `$id` above, version 1, both overlaps False, and both AWS kinds as `SECRET_KINDS`. | `tests/test_run_configuration.py`. |
+| req-aws-collector-run-configuration-2 | Every Setting Required | Proposed | The schema requires every property it declares; settings missing any one are refused by field. | |
+| req-aws-collector-run-configuration-3 | Settings Drive The Run | Proposed | A run reads its regions, role, duration and expected account from its configuration: the AssumeRole call uses `access.role_arn`, `access.duration_seconds` and the envelope's External ID in the first configured region, and a credential landing outside `expected_account_id` ends the run `ACCOUNT_MISMATCH`. | `tests/test_run_configuration.py::test_a_run_reads_regions_role_and_assertion_from_the_configuration`. |
+| req-aws-collector-run-configuration-4 | The Release Swaps The Seed | Proposed | The plugin's `run_configuration` bundle seeds no configuration and deletes the v0.10.x not-configurable one by id, missing or already removed being no error; imported by an actor that may delete, it removes exactly that configuration; the seed guard accepts the plugin's bundles. Boot applying it on an install that holds the old configuration waits on unified-systems-com/tap#1502. | `req-tap-cares-runconfig-mode-switch-1`, ruled Q122a. `tests/test_run_configuration.py` (the boot path is a strict xfail). |
+| req-aws-collector-run-configuration-5 | Mode Names The Kind | Proposed | `access.mode` `direct` runs only on an `aws_static_access_key` envelope and `assume_role` only on an `aws_assumed_role` envelope; any other pairing is refused before any AWS call. | |
+| req-aws-collector-run-configuration-6 | Liveness From The Envelope | Proposed | The self-test's STS call goes to the envelope's partition's home region, whatever the configuration's regions. | Destination rule. |
+| req-aws-collector-run-configuration-7 | Falsifiers Use The Run's Revision | Proposed | A falsifier reads the settings and `secret_ref` of the revision its run's lifecycle batch names; a batch naming none answers `UNDETERMINED(errored)`. | |
+| req-aws-collector-run-configuration-8 | Account Confirmed | Proposed | A run confirms the account its credential reached to core (`ctx.confirm_account`) before submitting any GRIFT. | `req-tap-cares-runconfig-credential-5`. |
 
 ### Region Iteration And Resilience
 ----
@@ -1509,9 +1617,9 @@ expected partial-failure conditions, without ever corrupting collected data.
 
 #### Implementation
 
-- The swept region set is resolved from the secret: `data.regions_allowed` if
-  non-empty, else `[data.region]`, else the run fails visibly. Regional entries
-  are collected once per resolved region; global entries once.
+- The swept region set is the run configuration's `regions`: required, non-empty,
+  duplicate-free and all in the envelope's partition, or the run fails visibly.
+  Regional entries are collected once per region; global entries once.
 - A permission/region condition — `AccessDenied`, `UnauthorizedOperation`,
   authorization failures, "not supported in this region" — is recorded as a
   structured `warn` and that (region, resource) is skipped; the run continues.
@@ -1532,7 +1640,7 @@ resilience shape, implemented as TAP code against the run report's `warn`.
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
 | req-aws-collector-regions-1 | Per-Region / Global Split | Approved for Development | Regional entries sweep configured regions; global entries collect once. | |
-| req-aws-collector-regions-5 | Secret-Scoped Region Set | Approved for Development | The swept region set is `data.regions_allowed` if non-empty, else `[data.region]`, else the run fails visibly. | Operator-owned scope; `req-aws-core-secret-aws-static-4`. |
+| req-aws-collector-regions-5 | Configured Region Set | Approved for Development | The swept region set is the run configuration's `regions`; a configuration without it, or with a region outside the envelope's partition, fails visibly, and no region is read from the envelope. | Was "Secret-Scoped Region Set" (`data.regions_allowed`, else `[data.region]`) until v0.10.x. `req-aws-collector-run-configuration`. |
 | req-aws-collector-regions-2 | Classify-And-Skip | Approved for Development | Expected permission/region errors record a `warn` and skip; the run continues. | |
 | req-aws-collector-regions-3 | Bounded Throttle Backoff | Approved for Development | Throttling retries with bounded backoff; unbroken throttle fails per protocol. | Realised by `req-aws-collector-outcome-4` and `-6`: the adaptive retry budget, then the named `throttled` outcome. |
 | req-aws-collector-regions-4 | No Data Corruption On Skip | Approved for Development | A skipped region/resource never alters previously collected data. | v0 has no deletes; reaping must honor this. |
@@ -1589,8 +1697,8 @@ cost is stated: a selected run retires nothing, even within what it read; retire
 select everything. Retiring the old scope on purpose, by narrowing it, is not offered through selection (open
 question below). Retirement *within* a selection is the flag `retire_within_selection` (below), which waits on core. This is the rule `req-aws-core-livevalidation-lifecycle`'s second negative control tests.
 
-Regions are not a selector in this amendment. `regions_allowed` is the existing region scope
-(`req-aws-collector-regions-5`); it is unchanged, does not trigger the no-statement rule, and a run restricted by it
+Regions are not a selector in this amendment. `regions` is the run configuration's region scope
+(`req-aws-collector-regions-5`, formerly the envelope's `regions_allowed`); it does not trigger the no-statement rule, and a run restricted by it
 states its completeness as it does today.
 
 #### Account Selection
@@ -1698,19 +1806,21 @@ An AWS *partition* is a hard isolation boundary: commercial (`aws`), AWS GovClou
 Credentials, IAM principals, Organizations and ARNs never cross one, and the
 partition is the second segment of every ARN. The collector runs in the
 commercial and GovCloud partitions. It never assumes which one: the partition
-is derived from the secret's own region scope and every partition-specific
-choice follows from it.
+is named by the credential's envelope (`data.partition`), the run
+configuration's regions must all be in it, and every partition-specific choice
+follows from it.
 
 #### Implementation
 
-- **Derived, then checked, before any AWS call.** `credentials.resolve_partition`
-  derives the partition from the region scope (`us-gov-*` → `aws-us-gov`,
-  otherwise by botocore's own region table) and refuses, by name
-  (`PARTITION_UNUSABLE`, the run aborts), a region no table recognises, a scope
-  spanning two partitions, a declared `data.partition` that disagrees with the
-  regions, a partition this collector does not support (`aws-cn`, `aws-iso*`),
-  and on the assumed-role kind a `role_arn` in another partition or account.
-  The secret's optional `partition` is a cross-check, never the source.
+- **Named, then checked, before any AWS call.** `credentials.resolve_partition`
+  classifies the configured regions (`us-gov-*` → `aws-us-gov`, otherwise by
+  botocore's own region table) and refuses, by name (`PARTITION_UNUSABLE`, the
+  run aborts), a region no table recognises, a scope spanning two partitions, an
+  envelope `data.partition` the regions disagree with, a partition this collector
+  does not support (`aws-cn`, `aws-iso*`), and on an `assume_role` configuration
+  a `role_arn` in another partition or account. The envelope's `partition` is
+  required (`req-aws-core-secret-aws-static-6`): a liveness check cannot reach
+  the right STS without it.
 - **Partition-aware ARNs.** ARNs are parsed with a partition-agnostic pattern
   (`partition.PARTITION_RE`, `parse_arn`) and every ARN the collector builds
   (an S3 bucket ARN synthesised from its name, the edge transforms that mint
@@ -1730,7 +1840,7 @@ choice follows from it.
   call, rather than calling a host no DNS server knows. Any other entry whose
   endpoint cannot be reached outside the commercial partition is skipped
   (`ENTRY_SKIPPED`) with a hint naming the partition.
-- **FIPS endpoints are opt-in.** The secret's `use_fips_endpoint` is a
+- **FIPS endpoints are opt-in.** The envelope's `use_fips_endpoint` is a
   tri-state: `true` / `false` is pinned on the botocore session, so every
   client made from it (engine, custom fns, RGTA sweep, falsifiers) inherits it;
   absent defers to `AWS_USE_FIPS_ENDPOINT` and the shared AWS config, botocore's
@@ -1771,7 +1881,7 @@ choice follows from it.
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-collector-partition-1 | Derived From Regions | Implemented | The run's partition is derived from the secret's region scope; a declared `partition` is only a cross-check. | `tests/test_govcloud.py::TestResolvePartition` |
+| req-aws-collector-partition-1 | Named By The Envelope | Implemented | The run's partition is the envelope's required `partition`, and every configured region must classify into it; a disagreement is refused. | Was "Derived From Regions" (the partition derived from the secret's regions, `partition` a cross-check) until v0.10.x. `tests/test_govcloud.py::TestResolvePartition` |
 | req-aws-collector-partition-2 | Mixed Or Unknown Refused | Implemented | A scope spanning partitions, an unrecognised region, a disagreeing `partition`, an unsupported partition, or a `role_arn` in another partition is refused by name before any AWS call (`PARTITION_UNUSABLE`). | `TestResolvePartition`, `TestCollectorRunInGovCloud::test_partition_mismatch_aborts_by_name_before_any_aws_call` |
 | req-aws-collector-partition-3 | Partition-Aware ARNs | Implemented | ARNs are parsed in any partition and built in the run's partition; no `arn:aws:` literal decides it. | `TestPartitionAwareTransforms`, `TestCustomFnsUseTheRunsPartition` |
 | req-aws-collector-partition-4 | Global Services In Partition | Implemented | Global-service clients bind to a region of the run's partition; the partition's home region is the only fallback literal. | `TestGovCloudEndpoints`, `test_no_hardcoded_commercial_partition_or_region_in_collector_code`. Offline against botocore's endpoint data; no live GovCloud run observed. The falsifiers are outside the guard. |
