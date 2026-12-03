@@ -1498,7 +1498,7 @@ replicated. This trust-tier distinction is carried forward as a build-skill axis
 | req-aws-collector-runtime-5 | Self-Test Reachability | Approved for Development | `self_test(config)` validates the envelope and the settings and probes STS `GetCallerIdentity` within budget, in the envelope's partition. | |
 | req-aws-collector-runtime-6 | No Paranoid Layer | Approved for Development | The trusted-input posture is documented; the KSI paranoid safety layer is intentionally not replicated. | |
 | req-aws-collector-runtime-7 | No Per-Service Class | Approved for Development | Exactly one `CollectorBase` subclass for all of AWS; no per-service subclasses; reuse via composed collaborators. | The invariant that keeps the build-skill a config generator. |
-| req-aws-collector-runtime-8 | One Not-Configurable Run Configuration | Superseded | Superseded by `req-aws-collector-run-configuration` (owner ruling 2026-12-03, cares-config Q48). Until then `Boto3Collector` declared `RUN_CONFIGURATION = NOT_CONFIGURABLE` with `OVERLAP_WITHIN_CONFIGURATION` and `OVERLAP_ACROSS_CONFIGURATIONS` both False (TAP 0.6.0, req-tap-cares-runconfig-schema): the account, regions, partition and collection selection stay in the credential envelope, so nothing is configurable per run, and one run at a time keeps two runs of an account from racing each other's surfaces. The plugin seeds the collector's one `not_configurable` run configuration and its `CONFIGURES` edge (`grift/run-configuration.grift.json`, bundle `run_configuration`); a Schedule targets that configuration, not the collector. | TAP 0.6.0 reset. The release that made the collector configurable drops that bundle (`req-aws-collector-run-configuration-4`). |
+| req-aws-collector-runtime-8 | One Not-Configurable Run Configuration | Superseded | Superseded by `req-aws-collector-run-configuration` (owner ruling 2026-12-03, cares-config Q48). Until then `Boto3Collector` declared `RUN_CONFIGURATION = NOT_CONFIGURABLE` with `OVERLAP_WITHIN_CONFIGURATION` and `OVERLAP_ACROSS_CONFIGURATIONS` both False (TAP 0.6.0, req-tap-cares-runconfig-schema): the account, regions, partition and collection selection stay in the credential envelope, so nothing is configurable per run, and one run at a time keeps two runs of an account from racing each other's surfaces. The plugin seeds the collector's one `not_configurable` run configuration and its `CONFIGURES` edge (`grift/run-configuration.grift.json`, bundle `run_configuration`); a Schedule targets that configuration, not the collector. | TAP 0.6.0 reset. The release that made the collector configurable deletes that seed (`req-aws-collector-run-configuration-4`). |
 
 ### Run Configuration
 ----
@@ -1552,17 +1552,19 @@ credential envelope. Core's contract is `tap_cares/specs/spec-tap-cares-run-conf
   `UNDETERMINED(errored)`.
 - **Seeds.** The plugin seeds no configuration: every setting, and the `secret_ref`, is a fact of the deployment
   (a configurable component's plugin seeds none unless it seeds a default, `req-tap-cares-runconfig-boot`). The
-  `run_configuration` bundle (`grift/run-configuration.grift.json`) is gone, so boot's seed guard finds no
-  not-configurable seed for a configurable class (`req-tap-cares-runconfig-seed-guard-2`). Core's mode-switch rule
-  says the release that leaves `NOT_CONFIGURABLE` removes the old seed with a GRIFT `deletes` entry
-  (`req-tap-cares-runconfig-mode-switch-1`, Proposed in core); on tap 0.6.4 that cannot work: plugin seeds import as
-  the bootloader, whose role excludes `grid.delete` by rule (`tap_auth.roles.json`), so a `deletes` entry for a
-  configuration an install holds fails that bundle and aborts the boot (measured: `execution_failed`, "actor lacks
-  capability 'grid.delete'"). The not-configurable configuration v0.10.x seeded
-  (`01a225b2-d0dc-7624-bea7-324a1034415d`) therefore stays on an install that had it: core flags it contradictory and
-  refuses a run of it (`-mode-switch-2`), a schedule on it fails loudly (`-mode-switch-3`), and a configuration created
-  beside it runs. The plugin ships no schedule. Removing it needs core to let a plugin's own seed delete its own
-  not-configurable configuration.
+  `run_configuration` bundle (`grift/run-configuration.grift.json`) is one batch under a new batch id, so an install
+  that imported the v0 batch applies it rather than skipping it. Its only content is a GRIFT `deletes` entry for the
+  not-configurable configuration v0.10.x seeded (`01a225b2-d0dc-7624-bea7-324a1034415d`), with `on_missing` and
+  `on_tombstoned` both `ignore` (`req-tap-cares-runconfig-mode-switch-1`; owner ruling Q122a, 2026-12-03: follow core's
+  spec). Deleting the configuration tombstones its `CONFIGURES` edge. A schedule that targeted it fails loudly until it
+  is retargeted (`-mode-switch-3`); the plugin ships no schedule.
+  **Known core gap (unified-systems-com/tap#1502).** On tap 0.6.4, boot imports plugin seeds as `tap_bootloader`,
+  whose role excludes `grid.delete` by rule (`tap_auth.roles.json`). So on an install that holds the old
+  configuration, the bundle is refused (`execution_failed`: "actor lacks capability 'grid.delete'") and that boot's
+  population fails. A fresh install has nothing to delete and seeds cleanly. Until core grants the path, the old
+  configuration on such an install stays: core flags it contradictory and refuses a run of it (`-mode-switch-2`). A
+  strict xfail (`tests/test_run_configuration.py::test_boot_can_seed_the_0_11_bundle_on_a_grid_that_ran_0_10`) turns
+  red when core grants it.
 - **Configuring it.** An operator creates configurations through the editor, the API or a boot profile
   `configurations` entry (`req-tap-cares-runconfig-boot`), for example:
 
@@ -1598,7 +1600,7 @@ credential envelope. Core's contract is `tap_cares/specs/spec-tap-cares-run-conf
 | req-aws-collector-run-configuration-1 | Declared And Accepted | Proposed | `assert_config_schema(Boto3Collector)` passes: a configurable declaration with the `$id` above, version 1, both overlaps False, and both AWS kinds as `SECRET_KINDS`. | `tests/test_run_configuration.py`. |
 | req-aws-collector-run-configuration-2 | Every Setting Required | Proposed | The schema requires every property it declares; settings missing any one are refused by field. | |
 | req-aws-collector-run-configuration-3 | Settings Drive The Run | Proposed | A run reads its regions, role, duration and expected account from its configuration: the AssumeRole call uses `access.role_arn`, `access.duration_seconds` and the envelope's External ID in the first configured region, and a credential landing outside `expected_account_id` ends the run `ACCOUNT_MISMATCH`. | `tests/test_run_configuration.py::test_a_run_reads_regions_role_and_assertion_from_the_configuration`. |
-| req-aws-collector-run-configuration-4 | No Seed, Old One Refused | Proposed | No bundle of the plugin carries a `run_configuration` node or a `CONFIGURES` edge, and the seed guard accepts the plugin's bundles; the not-configurable configuration v0.10.x seeded is flagged contradictory and refused at run start, and a configurable one created beside it is valid. | Core's `req-tap-cares-runconfig-mode-switch-1` (a `deletes` entry) is not met: the bootloader holds no `grid.delete` on tap 0.6.4. `tests/test_run_configuration.py`. |
+| req-aws-collector-run-configuration-4 | The Release Swaps The Seed | Proposed | The plugin's `run_configuration` bundle seeds no configuration and deletes the v0.10.x not-configurable one by id, missing or already removed being no error; imported by an actor that may delete, it removes exactly that configuration; the seed guard accepts the plugin's bundles. Boot applying it on an install that holds the old configuration waits on unified-systems-com/tap#1502. | `req-tap-cares-runconfig-mode-switch-1`, ruled Q122a. `tests/test_run_configuration.py` (the boot path is a strict xfail). |
 | req-aws-collector-run-configuration-5 | Mode Names The Kind | Proposed | `access.mode` `direct` runs only on an `aws_static_access_key` envelope and `assume_role` only on an `aws_assumed_role` envelope; any other pairing is refused before any AWS call. | |
 | req-aws-collector-run-configuration-6 | Liveness From The Envelope | Proposed | The self-test's STS call goes to the envelope's partition's home region, whatever the configuration's regions. | Destination rule. |
 | req-aws-collector-run-configuration-7 | Falsifiers Use The Run's Revision | Proposed | A falsifier reads the settings and `secret_ref` of the revision its run's lifecycle batch names; a batch naming none answers `UNDETERMINED(errored)`. | |

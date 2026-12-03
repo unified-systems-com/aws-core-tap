@@ -1266,11 +1266,11 @@ dimension = "grift/dimension.grift.json"
 regions = "grift/regions.grift.json"
 # The reusable /aws pages (req-aws-core-page-dashboard): read whatever AWS nodes the grid holds.
 pages = "grift/pages.grift.json"
-# No run_configuration bundle: the boto3 collector declares a CONFIG_SCHEMA (req-aws-collector-run-configuration), so
-# boot's seed guard wants no seeded not_configurable configuration for it, and every setting is a fact of the deployment,
-# so the plugin seeds no configurable one either. The not_configurable configuration v0.10.x seeded is not deleted by a
-# seed: on tap 0.6.4 the bootloader that imports plugin seeds holds no grid.delete, so a `deletes` entry fails the boot
-# of any install that holds it (see the spec). Core refuses to run it (req-tap-cares-runconfig-mode-switch-2).
+# Removes the not_configurable run configuration v0.10.x seeded for the boto3 collector, which declares a CONFIG_SCHEMA
+# now (req-tap-cares-runconfig-mode-switch-1, ruled Q122a 2026-12-03). It seeds no configuration: every setting is a fact
+# of the deployment. On tap 0.6.4 the bootloader that imports plugin seeds holds no grid.delete, so on an install that
+# holds the old configuration this bundle is refused until core grants that path (see the spec).
+run_configuration = "grift/run-configuration.grift.json"
 
 [[boot.records]]
 name = "ci"

@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "grift_version": "1",
+    "spine_version": 2,
+    "type_versions": {
+      "batch": 2,
+      "run_configuration": 1
+    }
+  },
+  "_reserved": {},
+  "batches": [
+    {
+      "batch_entity": {
+        "entity_id": "01a23997-f9fc-7590-aa5e-f2cb9aded39e",
+        "entity_type": "batch",
+        "name": "aws_core run configurations v1",
+        "dimensions": {}
+      },
+      "batch_node": {
+        "source": "tap_plugin.aws_core.grift.run-configuration",
+        "name": "aws_core run configurations v1",
+        "description": "Removes the not_configurable run configuration aws_core 0.10 seeded for the boto3 collector. The collector declares a CONFIG_SCHEMA from this release (req-aws-collector-run-configuration), and the release that changes a declaration removes the old seed (req-tap-cares-runconfig-mode-switch-1). The plugin seeds no configurable configuration: the regions, the role and the envelope are facts of the deployment, so a configuration comes from the editor, the API or a boot profile's configurations section. Deleting the configuration tombstones its CONFIGURES edge with it."
+      },
+      "nodes": [],
+      "edges": [],
+      "deletes": {
+        "on_missing": "ignore",
+        "on_tombstoned": "ignore",
+        "edges": [],
+        "nodes": [
+          {
+            "entity_id": "01a225b2-d0dc-7624-bea7-324a1034415d",
+            "entity_type": "run_configuration",
+            "reason": "AWS Core Collector (boto3) — aws_core 0.11: this collector now declares a CONFIG_SCHEMA, so its not_configurable configuration contradicts the declaration and must go (req-tap-cares-runconfig-mode-switch-1). A schedule that targeted it fails loudly until it is retargeted to an operator-created configuration."
+          }
+        ]
+      }
+    }
+  ]
+}

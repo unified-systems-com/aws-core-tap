@@ -3,8 +3,9 @@
 The collector declares a CONFIG_SCHEMA: the regions, the role to assume, the expected account, the selection, the
 findings trims, the compliance projections and credential-report generation are settings of the configuration a run is
 given, and the envelope its secret_ref names holds only the credential, its partition and the FIPS choice. The plugin
-seeds no configuration. The not-configurable one v0.10.x seeded is left to core, which refuses to run it
-(req-tap-cares-runconfig-mode-switch-2): a seed cannot delete it on tap 0.6.4, whose bootloader holds no grid.delete.
+seeds no configuration, and its run-configuration bundle deletes the not-configurable one v0.10.x seeded
+(req-tap-cares-runconfig-mode-switch-1, ruled Q122a). On tap 0.6.4 boot cannot apply that delete on an install that holds
+the old configuration (unified-systems-com/tap#1502); a strict xfail pins the gap.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ pytestmark = pytest.mark.spec("req-aws-collector-run-configuration")
 _PLUGIN = Path(__file__).resolve().parent.parent
 #: The not-configurable configuration v0.10.x seeded for aws_core:boto3 (grift/run-configuration.grift.json at v0.10.3).
 _SEEDED_THROUGH_0_10 = "01a225b2-d0dc-7624-bea7-324a1034415d"
+#: The batch that carried it.
+_V0_BATCH = "01a225b2-d0dc-7624-bea7-32499afe4ffe"
 _ACCOUNT = "111122223333"
 _ROLE = f"arn:aws:iam::{_ACCOUNT}:role/tap-collector"
 
@@ -361,18 +364,26 @@ def test_core_refuses_settings_that_fail_the_schema() -> None:
 # --- the seed -------------------------------------------------------------------------------------------------------
 
 
-def test_the_plugin_seeds_no_run_configuration() -> None:
-    """A configurable component's plugin seeds none unless it seeds a default (req-tap-cares-runconfig-boot), and every
-    setting here, the secret_ref included, is a fact of the deployment."""
+def test_the_bundle_deletes_the_v0_10_configuration_and_seeds_none() -> None:
+    """req-tap-cares-runconfig-mode-switch-1: the release that leaves NOT_CONFIGURABLE removes the old seed; a
+    configurable component's plugin seeds no configuration unless it seeds a default (req-tap-cares-runconfig-boot)."""
     import tomllib
 
     manifest = tomllib.loads((_PLUGIN / "tap-plugin.toml").read_text(encoding="utf-8"))
-    assert "run_configuration" not in manifest["grift"]
+    assert manifest["grift"]["run_configuration"] == "grift/run-configuration.grift.json"
     for path in manifest["grift"].values():
         document = json.loads((_PLUGIN / path).read_text(encoding="utf-8"))
         for batch in document["batches"]:
             assert not [n for n in batch.get("nodes", []) if n["entity"]["entity_type"] == "run_configuration"], path
             assert not [e for e in batch.get("edges", []) if e["edge"]["edge_type"] == "CONFIGURES"], path
+    [batch] = json.loads((_PLUGIN / manifest["grift"]["run_configuration"]).read_text(encoding="utf-8"))["batches"]
+    deletes = batch["deletes"]
+    assert [(n["entity_id"], n["entity_type"]) for n in deletes["nodes"]] == [(_SEEDED_THROUGH_0_10, "run_configuration")]
+    assert deletes["edges"] == []
+    # A fresh install never had it and a later boot finds it gone: neither is an error.
+    assert (deletes["on_missing"], deletes["on_tombstoned"]) == ("ignore", "ignore")
+    # A new batch identity, so an install that imported the v0 batch applies this one rather than skipping it.
+    assert batch["batch_entity"]["entity_id"] != _V0_BATCH
 
 
 def _v0_bundle() -> dict[str, Any]:
@@ -388,7 +399,7 @@ def _v0_bundle() -> dict[str, Any]:
         "batches": [
             {
                 "batch_entity": {
-                    "entity_id": "01a225b2-d0dc-7624-bea7-32499afe4ffe",
+                    "entity_id": _V0_BATCH,
                     "entity_type": "batch",
                     "name": "aws_core run configurations v0",
                     "dimensions": {},
@@ -421,19 +432,13 @@ def _v0_bundle() -> dict[str, Any]:
     }
 
 
-@pytest.mark.django_db
-def test_the_configuration_v0_10_seeded_is_contradictory_and_refused_at_run_start(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An install that seeded v0.10.x's not-configurable configuration keeps it: no seed can delete it on tap 0.6.4.
-    Core flags it contradictory and refuses a run of it before any plugin code (req-tap-cares-runconfig-mode-switch-2);
-    a configurable configuration created beside it is valid."""
+def _grid_that_ran_0_10(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Seed the v0.10.3 not_configurable configuration as its own bundle did, under the v0.10 declaration; return the
+    bootloader."""
     from tap_auth.actors import BOOTLOADER, acting_as, get_builtin_actor
     from tap_cares import NOT_CONFIGURABLE
-    from tap_cares.models import Collector, RunConfiguration
+    from tap_cares.models import RunConfiguration
     from tap_cares.registry import reconcile_collector_nodes
-    from tap_cares.run_configuration_status import state_of
-    from tap_cares.run_record import RunConfigurationRefusedAtStart, take_snapshot
-    from tap_cares.services import create_run_configuration
-    from tap_cares.tests.test_run_configuration_model import _operator
 
     from tap_grid.grift import grift_import
     from tap_grid.seed_scope import plugin_seed_scope
@@ -441,7 +446,6 @@ def test_the_configuration_v0_10_seeded_is_contradictory_and_refused_at_run_star
     bootloader = get_builtin_actor(BOOTLOADER)
     with acting_as(bootloader):
         reconcile_collector_nodes()
-    # v0.10.3: the class declared NOT_CONFIGURABLE, and its plugin seeded the one configuration.
     with monkeypatch.context() as v0:
         for attr in ("CONFIG_SCHEMA", "CONFIG_SCHEMA_VERSION", "SECRET_KINDS"):
             v0.delattr(Boto3Collector, attr)
@@ -449,18 +453,72 @@ def test_the_configuration_v0_10_seeded_is_contradictory_and_refused_at_run_star
         with acting_as(bootloader), plugin_seed_scope("aws_core"):
             seeded = grift_import(_v0_bundle(), dangling_edge_mode="warn", actor=bootloader)
         assert seeded.success, seeded.errors
+    assert RunConfiguration.objects.get(entity_id=_SEEDED_THROUGH_0_10).configurability == "not_configurable"
+    return bootloader
 
-    stale = RunConfiguration.objects.get(entity_id=_SEEDED_THROUGH_0_10)
-    assert state_of(stale).contradictory
-    collector = Collector.objects.get(collector_registry="aws_core:boto3")
-    with pytest.raises(RunConfigurationRefusedAtStart, match="mode-switch-2"):
-        take_snapshot(stale.entity_id, collector)
 
+def _seed_this_release(actor: Any) -> Any:
+    from tap_auth.actors import acting_as
+
+    from tap_plugins.seeding import all_tap_plugins, seed_plugin
+
+    [ours] = [p for p in all_tap_plugins() if getattr(getattr(p, "manifest", None), "slug", None) == "aws_core"]
+    with acting_as(actor):
+        [outcome] = seed_plugin(ours, actor=actor, bundle_name="run_configuration")
+    assert outcome.read_error is None, outcome.read_error
+    return outcome.result
+
+
+@pytest.mark.django_db
+def test_the_bundle_tombstones_exactly_the_v0_10_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Imported by an actor that may delete, the bundle removes the configuration v0.10 seeded and nothing else; a
+    configurable configuration beside it survives, and a second import is no error."""
+    from tap_auth.actors import acting_as, get_builtin_actor
+    from tap_cares.models import RunConfiguration
+    from tap_cares.services import create_run_configuration
+    from tap_cares.tests.test_run_configuration_model import _operator
+
+    _grid_that_ran_0_10(monkeypatch)
     with acting_as(_operator("cares.configure", "grid.write", "grid.read")):
-        fresh = create_run_configuration(
+        kept = create_run_configuration(
             component="aws_core:boto3", name="prod", settings=settings(), secret_ref="aws_core:boto_collector"
         )
-    assert not state_of(fresh).contradictory
+    deleter = get_builtin_actor("tap_test")
+    for _boot in range(2):
+        result = _seed_this_release(deleter)
+        assert result.success and not result.errors, result.errors
+    assert not RunConfiguration.objects.filter(entity_id=_SEEDED_THROUGH_0_10).exists()
+    assert RunConfiguration.all_objects.get(entity_id=_SEEDED_THROUGH_0_10).entity.deleted_at is not None
+    assert RunConfiguration.objects.filter(entity_id=kept.entity_id).exists()
+
+
+@pytest.mark.django_db
+def test_a_fresh_grid_seeds_the_bundle_cleanly_at_boot() -> None:
+    """Nothing to delete: boot's own actor imports the bundle without error (on_missing: ignore)."""
+    from tap_auth.actors import BOOTLOADER, acting_as, get_builtin_actor
+    from tap_cares.registry import reconcile_collector_nodes
+
+    bootloader = get_builtin_actor(BOOTLOADER)
+    with acting_as(bootloader):
+        reconcile_collector_nodes()
+    result = _seed_this_release(bootloader)
+    assert result.success and not result.errors, result.errors
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "core gap at tap v0.6.4, unified-systems-com/tap#1502: req-tap-cares-runconfig-mode-switch-1 removes a "
+        "not_configurable seed with a GRIFT `deletes` entry, but boot seeds plugins as tap_bootloader, whose role "
+        "deliberately excludes grid.delete, so the import is refused ('actor lacks capability grid.delete') on a grid "
+        "that ran 0.10. A fresh grid has nothing to delete and seeds cleanly. Strict: when core lets a plugin's seed "
+        "delete its own seeds, this passes and the marker must go."
+    ),
+)
+@pytest.mark.django_db
+def test_boot_can_seed_the_0_11_bundle_on_a_grid_that_ran_0_10(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = _seed_this_release(_grid_that_ran_0_10(monkeypatch))
+    assert result.success and not result.errors, result.errors
 
 
 @pytest.mark.django_db
