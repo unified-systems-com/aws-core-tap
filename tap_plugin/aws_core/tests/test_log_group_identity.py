@@ -5,7 +5,7 @@ name in ``us-gov-west-1`` and ``us-gov-east-1`` was one identity and the second 
 dropped as ``DUPLICATE_IDENTITY``. Keyed by its ARN, both land as two nodes, and each region's
 Lambda ``WRITES_LOGS`` edge resolves to its own region's group.
 
-Drives the real ``Boto3Collector.run()`` into a real grid with the AWS boundary stubbed per region.
+Drives the real ``Boto3Collector.run(ctx)`` into a real grid with the AWS boundary stubbed per region.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from tap_plugin.aws_core.tests.grid_keys import edge_between, node_id
 
 from tap_cares.secrets.models import Secret, SecretRef
 from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 _ACCOUNT = "111122223333"
 _REGIONS = ["us-gov-west-1", "us-gov-east-1"]
@@ -116,10 +117,10 @@ def test_same_named_log_groups_in_two_regions_both_land(_stub_govcloud) -> None:
     collector = Boto3Collector(
         fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
-    collector.run()
+    run_with_context(collector)
 
-    assert collector.results["error"] == []
-    duplicates = [w for w in collector.results["warn"] if w["message_code"] == "DUPLICATE_IDENTITY"]
+    assert collector._ctx.report.entries("error") == []
+    duplicates = [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "DUPLICATE_IDENTITY"]
     assert duplicates == []
 
     for region in _REGIONS:

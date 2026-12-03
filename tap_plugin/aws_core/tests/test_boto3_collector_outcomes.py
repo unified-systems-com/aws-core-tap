@@ -26,6 +26,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.source import CustomFnRegist
 
 from tap_cares.secrets.models import Secret, SecretRef
 from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 _ACCOUNT = "111122223333"
 _REGION = "us-gov-west-1"
@@ -253,7 +254,7 @@ class TestCompletenessConsequence:
         assert "scope_authorized" not in surface["reasons"]
 
 
-# --- collector.run() end to end ---------------------------------------------------------------
+# --- run_with_context(collector) end to end ---------------------------------------------------------------
 
 
 class _Raising:
@@ -335,19 +336,19 @@ def _run_with(monkeypatch):
         collector = Boto3Collector(
             fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
         )
-        collector.run()
-        assert collector.results["error"] == []
+        run_with_context(collector)
+        assert collector._ctx.report.entries("error") == []
         return collector, calls
 
     return run
 
 
 def _codes(collector: Boto3Collector, level: str) -> list[str]:
-    return [r["message_code"] for r in collector.results[level]]
+    return [r["message_code"] for r in collector._ctx.report.entries(level)]
 
 
 def _vpc_surface(collector: Boto3Collector) -> dict:
-    found = [s for s in collector._surfaces if s["relation"] == "account_region.vpcs"]
+    found = [s for s in collector._ctx.surfaces if s["relation"] == "account_region.vpcs"]
     assert len(found) == 1
     return found[0]
 
@@ -365,20 +366,20 @@ class TestCollectorRun:
         shipped = outcomes.load_rows()
         monkeypatch.setattr(outcomes, "load_rows", lambda: (*shipped, row))
         collector, _calls = _run_with({"ec2": _client_error("NotConfiguredForTest", "DescribeVpcs", "not set up")})
-        infos = [r for r in collector.results["info"] if r["message_code"] == "ENTRY_NOT_CONFIGURED"]
+        infos = [r for r in collector._ctx.report.entries("info") if r["message_code"] == "ENTRY_NOT_CONFIGURED"]
         assert any(r["message_data"]["entity_type"] == "aws_core__aws_vpc" for r in infos), infos
         assert not [
-            w for w in collector.results["warn"] if w["message_code"] == "ENTRY_SKIPPED" and "aws_vpc " in w["message"]
+            w for w in collector._ctx.report.entries("warn") if w["message_code"] == "ENTRY_SKIPPED" and "aws_vpc " in w["message"]
         ]
         surface = _vpc_surface(collector)
         assert surface["enumeration_complete"] is False
         assert surface["reasons"]["enumeration_complete"].startswith("not_configured: NotConfiguredForTest")
-        assert "not configured" in collector.summary
+        assert "not configured" in collector._ctx.report.summary
 
     def test_an_unmapped_error_still_fails_as_before(self, _run_with):
         collector, _calls = _run_with({"ec2": _client_error("SomethingElseEntirely", "DescribeVpcs", "no")})
         assert "ENTRY_NOT_CONFIGURED" not in _codes(collector, "info")
-        skips = [w for w in collector.results["warn"] if w["message_code"] == "ENTRY_SKIPPED" and "aws_vpc" in w["message"]]
+        skips = [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "ENTRY_SKIPPED" and "aws_vpc" in w["message"]]
         assert skips
         surface = _vpc_surface(collector)
         assert surface["enumeration_complete"] is not True
@@ -386,7 +387,7 @@ class TestCollectorRun:
 
     def test_a_throttled_listing_is_a_named_warning_and_not_an_empty_one(self, _run_with):
         collector, _calls = _run_with({"ec2": _client_error("ThrottlingException", "DescribeVpcs", "Rate exceeded")})
-        throttled = [w for w in collector.results["warn"] if w["message_code"] == "ENTRY_THROTTLED"]
+        throttled = [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "ENTRY_THROTTLED"]
         assert any(w["message_data"]["entity_type"] == "aws_core__aws_vpc" for w in throttled)
         surface = _vpc_surface(collector)
         assert surface["enumeration_complete"] is False
@@ -403,11 +404,11 @@ class TestCollectorRun:
         collector, calls = _run_with({"qbusiness": exc})
         entries = [e["entity_type"] for e in manifest_entries() if e["service"] == "qbusiness"]
         assert len(entries) > 2
-        info = [r for r in collector.results["info"] if r["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]
+        info = [r for r in collector._ctx.report.entries("info") if r["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]
         assert {r["message_data"]["entity_type"] for r in info} >= set(entries)
         assert all(r["message_data"]["outcome"] == "unsupported_in_partition" for r in info if r["message_data"]["service"] == "qbusiness")
         assert len([c for c in calls if c == "list_applications"]) == 1
-        assert not [w for w in collector.results["warn"] if w["message_code"] == "ENTRY_SKIPPED" and "qbusiness" in w["message"]]
+        assert not [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "ENTRY_SKIPPED" and "qbusiness" in w["message"]]
 
 
 class TestClientConfig:

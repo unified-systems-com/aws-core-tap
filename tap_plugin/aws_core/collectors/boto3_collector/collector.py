@@ -21,8 +21,17 @@ before its fan-out increment lands) — is classified, recorded as a structured
 ``warn``, and skipped; the run continues and never corrupts already-collected
 data (``req-aws-collector-regions-2/-4``). Only an unrecoverable condition
 (bad/missing secret, no region scope, unreachable STS) records a structured
-error and raises, letting the framework task body write the FAILED terminal
-patch (``req-aws-collector-runtime-3``).
+error and raises, so core closes the run ``failed`` and keeps its report
+(``req-aws-collector-runtime-3``, ``req-tap-cares-run-report-3``).
+
+Reporting: the collector reports only through the run context core hands
+``run(self, ctx)`` (``req-tap-cares-run-report``). The context is bound to
+``self._ctx`` for the run, beside this collector's other run-scoped state, so the
+helpers report without threading it through every signature; core reads only the
+context, never the instance. The run declares one scope, ``account:<id>``, once
+the credential's account is resolved, and ends it ``complete`` when the
+collection batch has imported. A per-entry skip stays a warning and a not-complete
+completeness surface, not a ``partial`` scope (see the cutover PR for why).
 """
 
 from __future__ import annotations
@@ -30,7 +39,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionError
 
@@ -48,6 +57,7 @@ from tap_cares.exceptions import (
     SecretNotFoundError,
     SecretValidationError,
 )
+from tap_cares.run_report import Scope
 
 from . import compliance, iam_credentials, ssm_compliance, ssm_patch
 from .authority import (
@@ -151,6 +161,10 @@ _SOURCE = "tap_plugin.aws_core.collectors.boto3_collector.collector"
 
 # record_* call-site tokens (minted by scripts/log-site-id; held unique by
 # the repo-wide site-uniqueness test).
+
+if TYPE_CHECKING:
+    from tap_cares.run_context import CollectionContext
+
 _SITE_RUN_STARTED = "ad94"
 _SITE_IDENTITY = "2897"
 _SITE_ENTRY_SKIPPED = "6946"
@@ -353,7 +367,7 @@ class Boto3Collector(CollectorBase):
         context: dict[str, Any] | None = None,
     ) -> None:
         """Record a structured error and raise to halt the run."""
-        self.record_error(site, code, message, message_data=context)
+        self._ctx.report.error(site, code, message, message_data=context)
         raise Boto3CollectorError(message)
 
     def _settle_outcome(
@@ -389,7 +403,7 @@ class Boto3Collector(CollectorBase):
         }
         label = f"{entry['entity_type']} in {region_label}"
         if outcome.kind == THROTTLED:
-            self.record_warn(
+            self._ctx.report.warn(
                 _SITE_ENTRY_THROTTLED,
                 "ENTRY_THROTTLED",
                 f"{label}: throttled past the client's retries ({outcome.code}); nothing was listed and the "
@@ -397,14 +411,14 @@ class Boto3Collector(CollectorBase):
                 message_data=data,
             )
         elif outcome.kind == UNSUPPORTED_IN_PARTITION:
-            self.record_info(
+            self._ctx.report.info(
                 _SITE_SERVICE_UNAVAILABLE,
                 "SERVICE_NOT_AVAILABLE_IN_PARTITION",
                 f"{label}: not available in partition {partition} ({outcome.code}) — {outcome.why}",
                 message_data=data,
             )
         else:
-            self.record_info(
+            self._ctx.report.info(
                 _SITE_ENTRY_NOT_CONFIGURED,
                 "ENTRY_NOT_CONFIGURED",
                 f"{label}: not configured in this account ({outcome.code}) — {outcome.why} "
@@ -424,7 +438,7 @@ class Boto3Collector(CollectorBase):
             facts = read_region_facts(_Unreadable(exc), regions)[0]
             error = f"ec2 client unavailable: {type(exc).__name__}"
         if error:
-            self.record_warn(
+            self._ctx.report.warn(
                 _SITE_REGION_STATUS_UNREADABLE,
                 "REGION_STATUS_UNREADABLE",
                 f"{error}: regional listings that return nothing will not be counted as observed-empty.",
@@ -432,7 +446,7 @@ class Boto3Collector(CollectorBase):
             )
         for region, fact in facts.items():
             if fact.status == STATUS_DISABLED:
-                self.record_warn(
+                self._ctx.report.warn(
                     _SITE_REGION_DISABLED,
                     "REGION_DISABLED",
                     f"Region {region} is not enabled for this account ({fact.opt_in_status}); nothing is read from it.",
@@ -466,7 +480,7 @@ class Boto3Collector(CollectorBase):
             if claim["read"] != COMPLETE
         ]
         sent = "sent in the batch" if emitted else "not sent: the importer does not accept edge_cases"
-        self.record_info(
+        self._ctx.report.info(
             _SITE_EDGE_AUTHORITY,
             "EDGE_AUTHORITY_CLAIMS",
             f"{len(claims)} edge-authority claim(s), {sent}: {counts['complete']} complete, "
@@ -517,7 +531,7 @@ class Boto3Collector(CollectorBase):
             if host not in reported and probe.resolves(host):
                 reported.add(host)
                 probe.stale += 1
-                self.record_warn(
+                self._ctx.report.warn(
                     _SITE_LIST_STALE,
                     "PARTITION_LIST_STALE",
                     f"{entry['entity_type']} is marked not offered in partition {partition}, but the host its call would "
@@ -545,7 +559,7 @@ class Boto3Collector(CollectorBase):
         if probe.resolves(host) is False and key not in probe.reported:
             probe.reported.add(key)
             probe.gaps += 1
-            self.record_warn(
+            self._ctx.report.warn(
                 _SITE_GAP_LEARNED,
                 "PARTITION_GAP_LEARNED",
                 f"{entry['service']} in {region_label}: the host {host} does not resolve in partition {partition}, and "
@@ -553,8 +567,14 @@ class Boto3Collector(CollectorBase):
                 message_data={"entity_type": entry["entity_type"], "service": entry["service"], "region": region_label, "host": host, "partition": partition},
             )
 
-    def run(self) -> None:
-        self.record_info(_SITE_RUN_STARTED, "RUN_STARTED", "AWS Core collection started.")
+    def _submit(self, document: dict[str, Any], **kwargs: Any) -> Any:
+        """Import a GRIFT document through the run context (req-tap-cares-run-report): the one seam tests replace."""
+        return self._ctx.submit_grift(document, **kwargs)
+
+    def run(self, ctx: CollectionContext) -> None:
+        #: Core's run context (req-tap-cares-run-report): every report this run makes goes through it.
+        self._ctx = ctx
+        self._ctx.report.info(_SITE_RUN_STARTED, "RUN_STARTED", "AWS Core collection started.")
         run_started = datetime.now(UTC)
 
         # --- credentials / region scope / account identity (unrecoverable) ---
@@ -641,7 +661,7 @@ class Boto3Collector(CollectorBase):
                 "ACCOUNT_NOT_SELECTED",
                 f"resolved AWS account {account_id} is not in accounts_allowed; nothing was collected",
             )
-        self.record_info(
+        self._ctx.report.info(
             _SITE_IDENTITY,
             "IDENTITY_RESOLVED",
             f"Collecting AWS account {account_id} ({partition}) across {len(regions)} region(s).",
@@ -652,10 +672,13 @@ class Boto3Collector(CollectorBase):
                 "use_fips_endpoint": fips_requested(data),
             },
         )
+        # The one unit of work this run declares (req-tap-cares-run-conclusion): the account its credential reached.
+        account_scope = Scope("account", account_id)
+        ctx.report.declare_scopes([account_scope])
         # The effective selection, once and aggregated (`-9`): the secret cannot be inspected by the operators who
         # would audit it, so the run is where the scope it had is read. Scope, not secret material.
         echoed = selection_echo(selection, entries_total=len(all_entries), type_selection=type_selection)
-        self.record_info(
+        self._ctx.report.info(
             _SITE_SELECTION_APPLIED,
             "SELECTION_APPLIED",
             (
@@ -684,7 +707,7 @@ class Boto3Collector(CollectorBase):
             session, generate=generate_report, selected_types={e["entity_type"] for e in entries}
         )
         if generate_report:
-            self.record_info(
+            self._ctx.report.info(
                 _SITE_CREDENTIAL_REPORT_GENERATION,
                 "CREDENTIAL_REPORT_GENERATION_ON",
                 f"{iam_credentials.GENERATE_OPTION} is on: this run may call iam:GenerateCredentialReport, which makes "
@@ -698,7 +721,7 @@ class Boto3Collector(CollectorBase):
         # whole: name it once rather than let every entry in the far partition fail on its own.
         partitions = {partition_of(r) for r in regions}
         if len(partitions) > 1:
-            self.record_warn(
+            self._ctx.report.warn(
                 _SITE_MIXED_PARTITIONS,
                 "MIXED_PARTITION_SCOPE",
                 f"Region scope spans partitions {sorted(partitions)}: a credential resolves in one, so the "
@@ -714,7 +737,7 @@ class Boto3Collector(CollectorBase):
         # partition, so the None case is "nothing to warn about", not "assume commercial".
         home_region = global_service_region(partition)
         if home_region is not None and home_region not in regions:
-            self.record_warn(
+            self._ctx.report.warn(
                 _SITE_REGION_INVARIANT,
                 "REGION_INVARIANT",
                 f"Region scope omits {home_region}: global-resource tags"
@@ -740,7 +763,7 @@ class Boto3Collector(CollectorBase):
                 )
             except (BotoCoreError, ClientError) as exc:
                 rgta_failed.add(region)
-                self.record_warn(
+                self._ctx.report.warn(
                     _SITE_RGTA_SKIPPED,
                     "RGTA_SWEEP_SKIPPED",
                     f"RGTA tag sweep failed in {region}: {exc}",
@@ -803,7 +826,7 @@ class Boto3Collector(CollectorBase):
             not_offered = entry_unavailable_reason(partition, entry, None, fips)
             if not_offered:
                 unavailable += 1
-                self.record_info(
+                self._ctx.report.info(
                     _SITE_SERVICE_UNAVAILABLE,
                     "SERVICE_NOT_AVAILABLE_IN_PARTITION",
                     f"{entry['entity_type']}: not available in partition {partition} — {not_offered}",
@@ -830,7 +853,7 @@ class Boto3Collector(CollectorBase):
                 )
                 if region_reason:
                     unavailable += 1
-                    self.record_info(
+                    self._ctx.report.info(
                         _SITE_SERVICE_UNAVAILABLE,
                         "SERVICE_NOT_AVAILABLE_IN_PARTITION",
                         f"{entry['entity_type']} in {region_label}: not available in partition {partition} — {region_reason}",
@@ -918,7 +941,7 @@ class Boto3Collector(CollectorBase):
                     for item in items:
                         node = project_item(entry, item, {"region": region if entry["scope"] == "regional" else None})
                         if node.ref in seen_nodes:
-                            self.record_warn(
+                            self._ctx.report.warn(
                                 _SITE_DUPLICATE_IDENTITY,
                                 "DUPLICATE_IDENTITY",
                                 f"{node.entity_type} {node.natural_key} appeared twice in one run "
@@ -957,7 +980,7 @@ class Boto3Collector(CollectorBase):
                         )
                         for slot, rec in node.configuration.get("_hydrate", {}).items():
                             if rec.get("status") in HYDRATE_GAP_STATUSES:
-                                self.record_warn(
+                                self._ctx.report.warn(
                                     _SITE_HYDRATE_GAP,
                                     "HYDRATE_GAP",
                                     f"{node.entity_type} {node.natural_key}: "
@@ -1006,7 +1029,7 @@ class Boto3Collector(CollectorBase):
                             )
                         )
                         for warning in emission.warnings:
-                            self.record_warn(_SITE_EDGE_DROPPED, "EDGE_DROPPED", warning)
+                            self._ctx.report.warn(_SITE_EDGE_DROPPED, "EDGE_DROPPED", warning)
                         if contained and entry["scope"] != "regional":
                             edge_envelopes.append(
                                 emit_containment(
@@ -1052,7 +1075,7 @@ class Boto3Collector(CollectorBase):
                                 f" (no reachable {entry['service']} endpoint in partition {partition}: "
                                 "the service may not be offered there)"
                             )
-                        self.record_warn(
+                        self._ctx.report.warn(
                             _SITE_ENTRY_SKIPPED,
                             "ENTRY_SKIPPED",
                             f"Skipped {entry['entity_type']} in {region_label}: {exc}{hint}",
@@ -1086,7 +1109,7 @@ class Boto3Collector(CollectorBase):
 
         # One line that says whether the probe could speak: a run that found nothing and a run whose DNS could not be trusted
         # would otherwise look the same (`req-aws-collector-partition-13`).
-        self.record_info(
+        self._ctx.report.info(
             _SITE_PROBE_SUMMARY,
             "ENDPOINT_PROBE",
             (
@@ -1125,7 +1148,7 @@ class Boto3Collector(CollectorBase):
             else:
                 org_tree = collect_organization(organizations_client(session, regions[0]), org_dimensions)
         except Exception as exc:  # noqa: BLE001 — isolates a defect in this read, never the run
-            self.record_warn(
+            self._ctx.report.warn(
                 _SITE_ORG_READ_FAILED,
                 "ORG_READ_FAILED",
                 f"Organizations tree collection failed unexpectedly and was skipped: "
@@ -1133,7 +1156,7 @@ class Boto3Collector(CollectorBase):
             )
             org_tree = OrganizationTree()
         for org_notice in org_tree.notices:
-            (self.record_warn if org_notice.level == "warn" else self.record_info)(
+            (self._ctx.report.warn if org_notice.level == "warn" else self._ctx.report.info)(
                 _SITE_ORG_NOTICE, org_notice.code, org_notice.message, message_data=org_notice.data
             )
         # The account this run is scoped to may itself be a member the tree walk names: the
@@ -1146,7 +1169,7 @@ class Boto3Collector(CollectorBase):
         org_node_ids = {envelope_ref(n) for n in org_tree.nodes}
         overridden = existing_ids & org_node_ids
         if overridden:
-            self.record_info(
+            self._ctx.report.info(
                 _SITE_ORG_DUPLICATE_ACCOUNT,
                 "ORG_ACCOUNT_NODE_MERGED",
                 "The collector's own account is also a member the Organizations tree named; "
@@ -1191,14 +1214,14 @@ class Boto3Collector(CollectorBase):
                     else None,
                 )
         except Exception as exc:  # noqa: BLE001 — isolates a defect in this read, never the run
-            self.record_warn(
+            self._ctx.report.warn(
                 _SITE_LZ_READ_FAILED,
                 "LANDING_ZONE_READ_FAILED",
                 f"Landing-zone collection failed unexpectedly and was skipped: {type(exc).__name__}: {exc}",
             )
             landing_zone = LandingZoneRead()
         for lz_notice in landing_zone.notices:
-            (self.record_warn if lz_notice.level == "warn" else self.record_info)(
+            (self._ctx.report.warn if lz_notice.level == "warn" else self._ctx.report.info)(
                 _SITE_LZ_NOTICE, lz_notice.code, lz_notice.message, message_data=lz_notice.data
             )
         present = {envelope_ref(n) for n in node_envelopes}
@@ -1221,9 +1244,8 @@ class Boto3Collector(CollectorBase):
         # computing_core's image host and tag, and the RUNS_IMAGE / TAGS_IMAGE edges to them, for the containers
         # this batch carries (collectors/boto3_collector/ecs.py, image_writes). Staged here, after every reader, so
         # only a container that reached the batch gets an image. A defect in this shaping keeps the run and its
-        # containers but is not quiet about the images it lost: core's job has no partial status (SUCCESSFUL or
-        # FAILED; a warning changes neither), so the failure is an entry in results["error"], the run log's error
-        # bucket, and named in the run summary. Failing the run would lose every node it read for one defect here.
+        # containers but is not quiet about the images it lost: the failure is an error diagnostic on the run report
+        # and named in the run summary (it does not end the account scope partial; see the cutover PR). Failing the run would lose every node it read for one defect here.
         images_failed: str | None = None
         container_dimensions = {
             envelope_ref(n): n["entity"]["dimensions"]
@@ -1235,7 +1257,7 @@ class Boto3Collector(CollectorBase):
                 images = image_writes(walks_of(session), container_dimensions)
             except Exception as exc:  # noqa: BLE001 — isolates a defect in this shaping, never the run
                 images_failed = type(exc).__name__
-                self.record_error(
+                self._ctx.report.error(
                     _SITE_ECS_IMAGE_NOTICE,
                     "ECS_IMAGE_WRITES_FAILED",
                     f"ECS container images were not staged: {type(exc).__name__}: {exc}. The containers were "
@@ -1244,7 +1266,7 @@ class Boto3Collector(CollectorBase):
                 )
             else:
                 for code, message in images.notices:
-                    self.record_warn(_SITE_ECS_IMAGE_NOTICE, code, message)
+                    self._ctx.report.warn(_SITE_ECS_IMAGE_NOTICE, code, message)
                 present = {envelope_ref(n) for n in node_envelopes}
                 node_envelopes.extend(n for n in images.nodes if envelope_ref(n) not in present)
                 edge_envelopes.extend(images.edges)
@@ -1263,7 +1285,7 @@ class Boto3Collector(CollectorBase):
         # USES_TASK_DEFINITION scope reads partial, and the omission is an error entry, never a quietly smaller set.
         for revision, slot, naming in withhold_undescribed_task_definitions(judged, walks_of(session)):
             region = revision.split(":")[3] if revision.count(":") >= 5 else ""
-            self.record_error(
+            self._ctx.report.error(
                 _SITE_ECS_TASK_DEFINITION_GAP,
                 "ECS_TASK_DEFINITION_NOT_DESCRIBED",
                 f"ECS task definition {revision_label(revision)} in {region or 'its region'} is named by {naming} "
@@ -1285,7 +1307,7 @@ class Boto3Collector(CollectorBase):
             raise  # unreachable: _abort raises; keeps `addressed` bound for the type checker
         withhold_retired_undeclared_edges(addressed)
         for code, message in addressed.notices:
-            self.record_warn(_SITE_ADDRESSING, code, message)
+            self._ctx.report.warn(_SITE_ADDRESSING, code, message)
         node_envelopes, edge_envelopes = addressed.nodes, addressed.edges
         # A selected run claims no edge authority: a claim for a source it did not read would propose removing edges it
         # never looked at (`req-aws-collector-selection-5`).
@@ -1311,12 +1333,12 @@ class Boto3Collector(CollectorBase):
             batch_metadata={READ_THROUGH: {**previous_read_through, **landing_zone.read_through}},
         )
         self._record_authority(claims, emitted=authority_emitted, node_envelopes=node_envelopes)
-        # Abort-on-rejection is owned by CollectorBase.submit_grift
+        # Abort-on-rejection is owned by the run context's submit_grift
         # (on_rejection="abort" default): a rejected batch records a
         # structured GRIFT_BATCH_REJECTED error and raises GriftRejectedError,
-        # which the task body turns into the FAILED terminal patch. No
-        # per-collector guard — see req-tap-cares-collector-grift-import-9.
-        result = self.submit_grift(document, dangling_edge_mode="permissive")
+        # so core closes the run failed. No per-collector guard — see
+        # req-tap-cares-collector-grift-import-9.
+        result = self._submit(document, dangling_edge_mode="permissive")
         # Every listing this run read is recorded against the batch that carries its observations;
         # `applied` is derived by the recorder from that batch's commit. Each surface's subject was
         # written as the parent's ref (the footprint for region-scoped containment,
@@ -1335,9 +1357,9 @@ class Boto3Collector(CollectorBase):
         if not selected_run:
             for surface in surfaces:
                 surface = {**surface, "subject": resolve_subject(surface["subject"], addressed, resolved_refs)}
-                self.record_surface(**surface, applied_batches=[collection_batch_id])
+                self._ctx.record_surface(**surface, applied_batches=[collection_batch_id])
             for containment, walk in listings:
-                self.record_surface(
+                self._ctx.record_surface(
                     **surface_statement(
                         walk,
                         relation=containment["relation"],
@@ -1347,15 +1369,18 @@ class Boto3Collector(CollectorBase):
                     )
                 )
             if not surfaces and not listings:
-                self.declare_no_surfaces()
-        self.record_info(
+                self._ctx.declare_no_surfaces()
+        # The account's collection batch has imported: its one scope is complete. A per-entry skip is a warning and a
+        # not-complete surface, never a better scope than the run had (req-tap-cares-run-conclusion).
+        ctx.report.scope_done(account_scope, "complete")
+        self._ctx.report.info(
             _SITE_GRIFT_SUBMITTED,
             "GRIFT_SUBMITTED",
             "AWS Core GRIFT batch submitted.",
             message_data={"imported": [str(b.batch_entity_id) for b in result.imported_batches]},
         )
         if edges_not_selected:
-            self.record_info(
+            self._ctx.report.info(
                 _SITE_EDGES_NOT_SELECTED,
                 "EDGES_NOT_SELECTED",
                 f"{edges_not_selected} edge(s) to a type this run did not select were not emitted.",
@@ -1372,12 +1397,12 @@ class Boto3Collector(CollectorBase):
             for parent_listing in [*org_tree.listings, *landing_zone.listings]:
                 statement = parent_listing.surface(applied_batches)
                 statement["subject"] = resolve_subject(statement["subject"], addressed, resolved_refs)
-                self.record_surface(**statement)
+                self._ctx.record_surface(**statement)
             # ECS: a cluster's running tasks and each task's containers (aws-core-tap#211). The parent is
             # the cluster or task node itself, so its ref resolves to its grid id like any other subject.
             ecs_listings = [listing for ecs_walk in walks_of(session) for listing in ecs_walk.listings]
             for ecs_listing in ecs_listings:
-                self.record_surface(
+                self._ctx.record_surface(
                     **surface_statement(
                         ecs_listing.walk,
                         relation=ecs_listing.relation,
@@ -1392,7 +1417,7 @@ class Boto3Collector(CollectorBase):
             record_walk = route53_walk_of(session)
             zone_listings = record_walk.surface_listings() if record_walk is not None else []
             for zone_listing in zone_listings:
-                self.record_surface(
+                self._ctx.record_surface(
                     **surface_statement(
                         zone_listing.walk,
                         relation=zone_listing.relation,
@@ -1408,7 +1433,7 @@ class Boto3Collector(CollectorBase):
             credential_walk = iam_credentials.walk_of(session)
             credential_listings = credential_walk.surface_listings() if credential_walk is not None else []
             for credential_listing in credential_listings:
-                self.record_surface(
+                self._ctx.record_surface(
                     **surface_statement(
                         credential_listing.walk,
                         relation=credential_listing.relation,
@@ -1428,7 +1453,7 @@ class Boto3Collector(CollectorBase):
                 and not zone_listings
                 and not credential_listings
             ):
-                self.declare_no_surfaces()
+                self._ctx.declare_no_surfaces()
 
         # --- Inspector findings into compliance_core (req-aws-landing-zone-inspector-compliance) ---
         # The run's last write, after the collection batch imported: it reads the stored Inspector rows, so turning
@@ -1453,42 +1478,43 @@ class Boto3Collector(CollectorBase):
 
         imported = result.counts.batches_imported
         progress.finished(batches_imported=imported)
-        self.summary = (
+        summary = (
             f"Collected {len(node_envelopes)} nodes, {len(edge_envelopes)} "
             f"edges for account {account_id} ({partition}) across {len(regions)} region(s) "
             f"({skipped} skipped, {unavailable} not offered in this partition, {not_configured} not configured, "
             f"{imported} batch imported)."
         )
         if images_failed is not None:
-            self.summary += (
+            summary += (
                 f" ECS container images NOT staged ({images_failed}): no RUNS_IMAGE or TAGS_IMAGE edge this run."
             )
         if projection_failed is not None:
-            self.summary += f" Inspector findings NOT projected into compliance_core: {projection_failed}"
+            summary += f" Inspector findings NOT projected into compliance_core: {projection_failed}"
         if ssm_projection_failed is not None:
-            self.summary += f" SSM patch state NOT projected into compliance_core: {ssm_projection_failed}"
+            summary += f" SSM patch state NOT projected into compliance_core: {ssm_projection_failed}"
+        ctx.report.set_summary(summary)
         # Drain the per-run AWS call audit ledger as one structured run-log
         # entry (req-aws-collector-audit-ledger): the evidentiary spine for
         # the future audit-verifiability theme. One event, full machine
         # ledger in message_data — not one row per call.
-        self.record_info(
+        self._ctx.report.info(
             _SITE_CALL_LEDGER,
             "AWS_CALL_LEDGER",
             ledger.summary(),
             message_data={"calls": ledger.entries},
         )
-        self.record_info(_SITE_RUN_COMPLETED, "RUN_COMPLETED", "AWS Core collection complete.")
+        self._ctx.report.info(_SITE_RUN_COMPLETED, "RUN_COMPLETED", "AWS Core collection complete.")
 
     def _project_inspector_findings(self, data: Mapping[str, Any], account_id: str) -> str | None:
         """Write the account's stored Inspector rows as compliance_core findings, in a batch of their own.
 
-        Returns None when the projection was written, else why not, which is also an entry in ``results["error"]``:
+        Returns None when the projection was written, else why not, which is also an error diagnostic on the run report:
         compliance_core missing, too old or short of a type (:func:`.compliance.readiness`), a batch the importer
         rejected, or a defect in the shaping. The collection batch has already imported, so the AWS data stands.
         """
 
         def failed(reason: str) -> str:
-            self.record_error(
+            self._ctx.report.error(
                 _SITE_COMPLIANCE_FAILED,
                 "INSPECTOR_COMPLIANCE_PROJECTION_FAILED",
                 f"Inspector findings were collected but not projected into compliance_core: {reason}",
@@ -1503,7 +1529,7 @@ class Boto3Collector(CollectorBase):
             rows = compliance.stored_rows(account_id)
             projection = compliance.project(rows, compliance.held_vulnerabilities(compliance.names_of(rows)))
             for code, message in projection.notices:
-                self.record_warn(_SITE_COMPLIANCE_NOTICE, code, message)
+                self._ctx.report.warn(_SITE_COMPLIANCE_NOTICE, code, message)
             if not projection.nodes and not projection.edges:
                 return None
             addressed = address_batch(projection.nodes, projection.edges)
@@ -1515,12 +1541,12 @@ class Boto3Collector(CollectorBase):
                 node_envelopes=addressed.nodes,
                 edge_envelopes=addressed.edges,
             )
-            outcome = self.submit_grift(document, dangling_edge_mode="permissive", on_rejection="return")
+            outcome = self._submit(document, dangling_edge_mode="permissive", on_rejection="return")
         except Exception as exc:  # noqa: BLE001 — isolates a defect in the projection, never the run
             return failed(f"{type(exc).__name__}: {exc}")
         if getattr(outcome, "errors", None):
             return failed(f"the projection batch was rejected: {outcome.errors[0]}")
-        self.record_info(
+        self._ctx.report.info(
             _SITE_COMPLIANCE_SUBMITTED,
             "INSPECTOR_COMPLIANCE_PROJECTED",
             f"{projection.projected} Inspector finding(s) projected into compliance_core ({projection.skipped} skipped).",
@@ -1536,14 +1562,14 @@ class Boto3Collector(CollectorBase):
         The Inspector projection's twin (:meth:`_project_inspector_findings`), behind ``ssm_compliance_findings``:
         each patch links to the vulnerability of every CVE it names, and each (instance, CVE) pair a patch leaves
         exposed is a neutral finding carried by the instance. Returns None when written, else why not, which is also
-        an entry in ``results["error"]``. The collection batch has already imported, so the AWS data stands.
+        an error diagnostic on the run report. The collection batch has already imported, so the AWS data stands.
 
         ``walks`` are this run's SSM walks: an instance whose ``REPORTS_PATCH`` read in them was complete is projected
         from that read, and its held open findings the read asserted nothing exposed for are resolved (Q161a).
         """
 
         def failed(reason: str) -> str:
-            self.record_error(
+            self._ctx.report.error(
                 _SITE_SSM_COMPLIANCE_FAILED,
                 "SSM_COMPLIANCE_PROJECTION_FAILED",
                 f"SSM patch state was collected but not projected into compliance_core: {reason}",
@@ -1571,7 +1597,7 @@ class Boto3Collector(CollectorBase):
                 complete=complete,
             )
             for code, message in projection.notices:
-                self.record_warn(_SITE_SSM_COMPLIANCE_NOTICE, code, message)
+                self._ctx.report.warn(_SITE_SSM_COMPLIANCE_NOTICE, code, message)
             if not projection.nodes and not projection.edges:
                 return None
             addressed = address_batch(projection.nodes, projection.edges)
@@ -1583,12 +1609,12 @@ class Boto3Collector(CollectorBase):
                 node_envelopes=addressed.nodes,
                 edge_envelopes=addressed.edges,
             )
-            outcome = self.submit_grift(document, dangling_edge_mode="permissive", on_rejection="return")
+            outcome = self._submit(document, dangling_edge_mode="permissive", on_rejection="return")
         except Exception as exc:  # noqa: BLE001 — isolates a defect in the projection, never the run
             return failed(f"{type(exc).__name__}: {exc}")
         if getattr(outcome, "errors", None):
             return failed(f"the projection batch was rejected: {outcome.errors[0]}")
-        self.record_info(
+        self._ctx.report.info(
             _SITE_SSM_COMPLIANCE_SUBMITTED,
             "SSM_COMPLIANCE_PROJECTED",
             f"{projection.projected} SSM patch finding(s) projected into compliance_core ({projection.skipped} skipped).",

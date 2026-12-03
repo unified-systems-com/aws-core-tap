@@ -327,7 +327,7 @@ class Listing:
     filter: str | None = None
 
     def surface(self, applied_batches: list[str]) -> dict[str, Any]:
-        """The authored surface fields ``CollectorBase.record_surface`` takes."""
+        """The authored surface fields the run context's ``record_surface`` takes."""
         reasons = dict(self.reasons)
         reasons.setdefault("source_consistent", "no_promise: AWS Organizations makes no snapshot promise across pages")
         filtered = {"filter": self.filter, "filter_control": None} if self.filter is not None else {}

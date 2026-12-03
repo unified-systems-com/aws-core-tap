@@ -175,11 +175,11 @@ def _wire(monkeypatch, *, missing=(), **selection):
 
 
 def _codes(collector, code):
-    return [w for w in collector.results["warn"] if w["message_code"] == code]
+    return [w for w in collector._ctx.report.entries("warn") if w["message_code"] == code]
 
 
 def _summary(collector):
-    (record,) = [r for r in collector.results["info"] if r["message_code"] == "ENDPOINT_PROBE"]
+    (record,) = [r for r in collector._ctx.report.entries("info") if r["message_code"] == "ENDPOINT_PROBE"]
     return record["message_data"]
 
 
@@ -201,7 +201,7 @@ class TestInARun:
         collector = base._run()
         data = _summary(collector)
         assert data["usable"] is False and data["hosts_checked"] == 0
-        (record,) = [r for r in collector.results["info"] if r["message_code"] == "ENDPOINT_PROBE"]
+        (record,) = [r for r in collector._ctx.report.entries("info") if r["message_code"] == "ENDPOINT_PROBE"]
         assert "disabled" in record["message"]
 
     @pytest.mark.spec("req-aws-collector-partition-13")

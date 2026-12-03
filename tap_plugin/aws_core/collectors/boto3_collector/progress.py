@@ -1,6 +1,6 @@
 """Interim progress lines for a collection run, so an operator can see it is working.
 
-The run log (``self.results``) is persisted once, when the run ends, so a long run is silent until then. These lines go
+The run report (``ctx.report``) is sealed once, when the run ends, so a long run is silent until then. These lines go
 to the process log instead, where they can be followed as they happen. They hold counts, an entity type and seconds only:
 never an account number, a resource id, a name or any response content.
 

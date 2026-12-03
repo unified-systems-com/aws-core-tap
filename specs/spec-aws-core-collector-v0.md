@@ -1150,8 +1150,8 @@ the host is staged in the same batch.
 - Both image types are custom-reader writes and are declared in `reader_sensitivity.json` (reader `ecs`); a type
   whose row is missing, unreviewed or names a credential is not written, and neither is any edge to it.
 - A defect in `image_writes` keeps the run and every container it read, and writes no image. It is not quiet:
-  core's job has no partial status and a warning changes nothing, so it is an `ECS_IMAGE_WRITES_FAILED` entry in
-  the run's `results["error"]` and is named in the run summary.
+  it is an `ECS_IMAGE_WRITES_FAILED` error diagnostic on the run report and is named in the run summary. It does
+  not end the account scope `partial`.
 - `image_digest` stays on `aws_ecs_container` (`-23`): it is ECS's verbatim observation, kept when ECS reports a
   digest computing_core refuses and null when none is reported, while the host holds only a well-formed digest.
   The two sites carry `TAP-KNOWN-DUPE(ecs-image-digest)`.
@@ -1446,21 +1446,29 @@ The collector is an ordinary `CollectorBase` implementation registered with
 
 #### Implementation
 
-- A `CollectorBase` subclass implementing `run()` and `self_test()`.
-- `run()` pipeline: resolve credentials → load+validate manifest → for each
+- A `CollectorBase` subclass implementing `run(self, ctx)` and `self_test()`.
+  It reports only through the run context core hands it (`req-tap-cares-run-report`),
+  bound to `self._ctx` for the run so the helpers report without threading it.
+- `run(self, ctx)` pipeline: resolve credentials → load+validate manifest → for each
   manifest entry, drive `source` → project fields → emit nodes → emit edges →
-  assemble one GRIFT batch → `self.submit_grift(document)` → set `self.summary`
-  to a one-line human result.
+  assemble one GRIFT batch → `ctx.submit_grift(document)` → set the report's
+  summary to a one-line human result.
+- Scopes (`req-tap-cares-run-conclusion`): once the credential's account is
+  resolved the run declares one scope, `account:<account id>`, and ends it
+  `complete` when the collection batch has imported. A failure before that
+  raises, so the run closes `failed`. A per-entry skip stays a warning and a
+  not-complete completeness surface; it does not end the scope `partial`, which
+  would also withhold every retirement the complete surfaces license.
 - `self_test()`: validate the secret resolves and is the right kind, and probe
   read-only reachability via STS `GetCallerIdentity` (cheap, no resource
   permissions required), within the bounded self-test latency budget
   (`req-tap-cares-collector-self-test-12`).
-- Structured events via `record_info` / `record_warn` / `record_error` with
+- Structured diagnostics via `ctx.report.info` / `warn` / `error` with
   4-hex site tokens minted by `scripts/log-site-id` and held unique per the
   repo-wide site-uniqueness test.
 - Failure protocol: an unrecoverable condition records a structured error and
-  raises (an `_abort`-style helper), letting the `run_collector` task body write
-  the FAILED terminal patch — exactly the framework convention
+  raises (an `_abort`-style helper), so core closes the run `failed` and keeps
+  its report — exactly the framework convention
   (`req-tap-cares-collector-failure-mode`). The collector never writes
   `CollectionJob`.
 - Registration in the plugin `apps.py` `ready()` via `register_collector(key=…,
@@ -1481,7 +1489,7 @@ replicated. This trust-tier distinction is carried forward as a build-skill axis
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-collector-runtime-1 | CollectorBase Subclass | Approved for Development | The collector subclasses `CollectorBase`, implements `run()` and `self_test()`. | |
+| req-aws-collector-runtime-1 | CollectorBase Subclass | Approved for Development | The collector subclasses `CollectorBase`, implements `run(self, ctx)` and `self_test()`. | |
 | req-aws-collector-runtime-2 | Sole Mutation Path | Approved for Development | The only grid write is `self.submit_grift`; the collector never writes `CollectionJob` or the ORM. | |
 | req-aws-collector-runtime-3 | Framework Failure Protocol | Approved for Development | Unrecoverable conditions record a structured error and raise; the task body owns the terminal patch. | |
 | req-aws-collector-runtime-4 | Dual-Existence Registration | Approved for Development | Registered in `apps.py` via `register_collector(...)`. | |
@@ -1517,7 +1525,7 @@ expected partial-failure conditions, without ever corrupting collected data.
   introduced.
 
 The classify-and-skip behavior is a clean-room re-expression of a widely-used
-resilience shape, implemented as TAP code against `record_warn`.
+resilience shape, implemented as TAP code against the run report's `warn`.
 
 #### Acceptance Criteria
 
@@ -1864,8 +1872,8 @@ edges, submitted through the approved import surface.
   provenance shape, in `aws_core`'s own format).
 - Nodes and edges are named by ref and natural key, never by an id the
   collector derives ([Identity By Natural Key](#identity-by-natural-key)).
-- The document is submitted via `self.submit_grift(...)`; the returned result's
-  imported/skipped batch ids and counts inform `self.summary`.
+- The document is submitted via `ctx.submit_grift(...)`; the returned result's
+  imported/skipped batch ids and counts inform the report's summary.
 - No deletion, tombstone, or implied-absence content appears in the batch
   (`req-aws-collector-scope-3`).
 - Dangling-edge handling uses GRIFT's permissive mode: an endpoint named by
@@ -2004,7 +2012,7 @@ v0 scope and is named here only as the future seam this requirement feeds.
 
 **Step one (this requirement).** The collector records a per-run AWS call
 ledger as run provenance on the persisted, history-tracked `CollectionJob`
-(its `results` log) — never on a resource node, never in the GRIFT batch.
+(its run report) — never on a resource node, never in the GRIFT batch.
 
 #### Implementation
 
@@ -2021,7 +2029,7 @@ ledger as run provenance on the persisted, history-tracked `CollectionJob`
   change. The `after-call-error` path is the only place a `denied` /
   `throttled` call is observable.
 - The ledger is drained once at end of `run()` as a single structured
-  `record_info` entry (`message_code` `AWS_CALL_LEDGER`) whose
+  info diagnostic (`message_code` `AWS_CALL_LEDGER`) whose
   `message_data` carries the call array: per call `{service, operation,
   request_id, host_id?, http_status, outcome, response_date}`. One run-log
   event, not one per call — the operator stream stays legible while the
@@ -2037,9 +2045,9 @@ ledger as run provenance on the persisted, history-tracked `CollectionJob`
   factoring a single classifier is a named future cleanup, not v0.
 - It lands in `CollectionJob.results` via the existing `record_*` →
   task-body persistence path; this needs **no** new schema — the
-  `collection_job_results.schema.json` entry shape already defines
+  run report's diagnostic shape (`run_report.schema.json`) defines
   `message_data` as free-form keyed by `message_code`.
-- The ledger is the *complete* call record; `record_warn`
+- The ledger is the *complete* call record; the `warn` diagnostics
   (`ENTRY_SKIPPED` / `HYDRATE_GAP`) remains the operator-attention subset —
   complementary, never a second source of truth.
 
@@ -2049,7 +2057,7 @@ ledger as run provenance on the persisted, history-tracked `CollectionJob`
 | --- | --- | :---: | --- | --- |
 | req-aws-collector-audit-ledger-1 | Run-Record Placement | Approved for Development | The call ledger is on `CollectionJob.results`, never a resource node or the GRIFT batch. | Determinism — why `ResponseMetadata` is stripped elsewhere. |
 | req-aws-collector-audit-ledger-2 | Boundary Capture | Approved for Development | Capture via botocore `after-call` / `after-call-error`; every call incl. paginator / fan-out / STS; no engine-signature change. | `after-call-error` is the only `denied` / `throttled` site. |
-| req-aws-collector-audit-ledger-3 | Single Drained Entry | Approved for Development | Drained once per run as one `AWS_CALL_LEDGER` `record_info` entry; `message_data.calls` is the array. | Operator stream stays legible. |
+| req-aws-collector-audit-ledger-3 | Single Drained Entry | Approved for Development | Drained once per run as one `AWS_CALL_LEDGER` info diagnostic; `message_data.calls` is the array. | Operator stream stays legible. |
 | req-aws-collector-audit-ledger-4 | Outcome Vocabulary | Approved for Development | Per-call `outcome` ∈ `ok\|absent\|denied\|throttled\|error`, aligned with the hydrate classifier; AWS "not configured" 404s are `absent`, never `error`. | Live-validated; conflating absent into error is the `req-aws-collector-hydrate-6` anti-pattern. |
 | req-aws-collector-audit-ledger-5 | No New Format | Approved for Development | Reuses `collection_job_results.schema.json` (`message_data` free-form by `message_code`); no new schema. | Verification machinery is a future theme, not v0. |
 

@@ -1,4 +1,4 @@
-"""End-to-end proof of collection selection (req-aws-collector-selection): a real ``Boto3Collector.run()`` against
+"""End-to-end proof of collection selection (req-aws-collector-selection): a real ``Boto3Collector.run(ctx)`` against
 canned EC2 responses and a recording client, asserting what a selected run reads, what it writes and what it states.
 
 Scenarios, from the spec's acceptance criteria:
@@ -25,6 +25,7 @@ from tap_plugin.aws_core.tests.grid_keys import find_node_id, node_id
 
 from tap_cares.secrets.models import Secret, SecretRef
 from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 _ACCOUNT = "111122223333"
 _REGION = "us-gov-west-1"
@@ -125,15 +126,15 @@ def _run(*, expect_error: bool = False) -> Boto3Collector:
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     if expect_error:
         with pytest.raises(Boto3CollectorError):
-            collector.run()
+            run_with_context(collector)
     else:
-        collector.run()
-        assert collector.results["error"] == []
+        run_with_context(collector)
+        assert collector._ctx.report.entries("error") == []
     return collector
 
 
 def _applied(collector: Boto3Collector) -> dict:
-    (record,) = [r for r in collector.results["info"] if r["message_code"] == "SELECTION_APPLIED"]
+    (record,) = [r for r in collector._ctx.report.entries("info") if r["message_code"] == "SELECTION_APPLIED"]
     return record["message_data"]
 
 
@@ -147,8 +148,8 @@ class TestNoSelection:
     def test_a_run_selecting_everything_states_its_completeness_as_before(self, monkeypatch):
         _install(monkeypatch)
         collector = _run()
-        assert collector._surfaces_declared is True
-        assert collector._surfaces, "the full run records its listing surfaces"
+        assert collector._ctx.surfaces_declared is True
+        assert collector._ctx.surfaces, "the full run records its listing surfaces"
         echoed = _applied(collector)
         assert echoed["entries_skipped"] == 0 and echoed["include_types"] == [] and echoed["exclude_types"] == []
 
@@ -156,7 +157,7 @@ class TestNoSelection:
     def test_a_pattern_that_selects_everything_changes_nothing(self, monkeypatch):
         _install(monkeypatch, include_types=["*:*"])
         collector = _run()
-        assert collector._surfaces_declared is True and collector._surfaces
+        assert collector._ctx.surfaces_declared is True and collector._ctx.surfaces
 
 
 @pytest.mark.django_db
@@ -189,8 +190,8 @@ class TestIncludeOneType:
     def test_a_selected_run_states_no_completeness_at_all(self, monkeypatch):
         _install(monkeypatch, include_types=["ec2:vpc"])
         collector = _run()
-        assert collector._surfaces == []
-        assert collector._surfaces_declared is False, "not even `declare_no_surfaces`: that would say the run covered nothing"
+        assert collector._ctx.surfaces == []
+        assert collector._ctx.surfaces_declared is False, "not even `declare_no_surfaces`: that would say the run covered nothing"
 
     @pytest.mark.spec("req-aws-collector-selection-9")
     def test_the_effective_selection_is_echoed_once(self, monkeypatch):
@@ -200,7 +201,7 @@ class TestIncludeOneType:
         assert echoed["include_types"] == ["ec2:vpc"] and echoed["accounts_allowed"] == [_ACCOUNT]
         assert echoed["entries_selected"] == 2  # the entry and the account anchor
         assert echoed["entries_skipped"] == echoed["entries_total"] - 2
-        assert len([r for r in collector.results["info"] if r["message_code"] == "SELECTION_APPLIED"]) == 1
+        assert len([r for r in collector._ctx.report.entries("info") if r["message_code"] == "SELECTION_APPLIED"]) == 1
 
     @pytest.mark.spec("req-aws-collector-selection-5")
     def test_a_restricted_run_leaves_the_rows_of_an_unselected_type_untouched(self, monkeypatch):
@@ -214,7 +215,7 @@ class TestIncludeOneType:
         after = get_node(node_id("aws_core__aws_subnet", _SUBNET_ID))
         assert after.entity_id == before.entity_id and after.cidr_block == before.cidr_block
         assert after.entity.deleted_at is None
-        assert collector._surfaces == [] and collector._surfaces_declared is False
+        assert collector._ctx.surfaces == [] and collector._ctx.surfaces_declared is False
 
 
 @pytest.mark.django_db
@@ -223,9 +224,9 @@ class TestEdgesToUnselectedTypes:
     def test_a_subnet_run_emits_no_edge_to_the_unselected_vpc_and_says_so(self, monkeypatch):
         _install(monkeypatch, include_types=["ec2:subnet"])
         collector = _run()
-        (note,) = [r for r in collector.results["info"] if r["message_code"] == "EDGES_NOT_SELECTED"]
+        (note,) = [r for r in collector._ctx.report.entries("info") if r["message_code"] == "EDGES_NOT_SELECTED"]
         assert note["message_data"]["edges"] == 1 and "aws_core__aws_vpc" in note["message_data"]["types"]
-        assert not [w for w in collector.results["warn"] if w["message_code"] == "EDGE_DROPPED"]
+        assert not [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "EDGE_DROPPED"]
         assert find_node_id("aws_core__aws_subnet", _SUBNET_ID) is not None
         assert find_node_id("aws_core__aws_vpc", _VPC_ID) is None
 
@@ -233,7 +234,7 @@ class TestEdgesToUnselectedTypes:
     def test_a_run_selecting_everything_records_no_such_line(self, monkeypatch):
         _install(monkeypatch)
         collector = _run()
-        assert not [r for r in collector.results["info"] if r["message_code"] == "EDGES_NOT_SELECTED"]
+        assert not [r for r in collector._ctx.report.entries("info") if r["message_code"] == "EDGES_NOT_SELECTED"]
 
 
 @pytest.mark.django_db
@@ -265,15 +266,15 @@ class TestFailClosed:
     def test_a_pattern_matching_no_entry_stops_the_run_before_any_call(self, monkeypatch, key):
         _install(monkeypatch, **{key: ["ec2:no_such_entity"]})
         collector = _run(expect_error=True)
-        assert [e["message_code"] for e in collector.results["error"]] == ["SELECTION_PATTERN_UNMATCHED"]
-        assert "ec2:no_such_entity" in collector.results["error"][0]["message"]
+        assert [e["message_code"] for e in collector._ctx.report.entries("error")] == ["SELECTION_PATTERN_UNMATCHED"]
+        assert "ec2:no_such_entity" in collector._ctx.report.entries("error")[0]["message"]
         assert _RecordingClient.calls == [], "no call, not even the identity probe"
 
     @pytest.mark.spec("req-aws-collector-selection-6")
     def test_a_resolved_account_outside_accounts_allowed_stops_the_run_before_collection(self, monkeypatch):
         _install(monkeypatch, accounts_allowed=["999988887777"])
         collector = _run(expect_error=True)
-        assert [e["message_code"] for e in collector.results["error"]] == ["ACCOUNT_NOT_SELECTED"]
+        assert [e["message_code"] for e in collector._ctx.report.entries("error")] == ["ACCOUNT_NOT_SELECTED"]
         assert _operations() <= {"get_caller_identity"}, "only the identity probe ran"
         assert find_node_id("aws_core__aws_vpc", _VPC_ID) is None
 
@@ -281,11 +282,11 @@ class TestFailClosed:
     def test_a_resolved_account_inside_accounts_allowed_proceeds(self, monkeypatch):
         _install(monkeypatch, accounts_allowed=[_ACCOUNT])
         collector = _run()
-        assert collector._surfaces, "every type is selected and the one account is inside the list: the run states as before"
+        assert collector._ctx.surfaces, "every type is selected and the one account is inside the list: the run states as before"
 
     @pytest.mark.spec("req-aws-collector-selection-6")
     def test_an_arn_in_the_wrong_partition_stops_the_run(self, monkeypatch):
         _install(monkeypatch, accounts_allowed=["arn:aws:iam::111122223333:role/x"])
         collector = _run(expect_error=True)
-        assert collector.results["error"][0]["message_code"] == "SELECTION_INVALID"
+        assert collector._ctx.report.entries("error")[0]["message_code"] == "SELECTION_INVALID"
         assert _RecordingClient.calls == []

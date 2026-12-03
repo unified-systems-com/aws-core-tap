@@ -50,7 +50,8 @@ plugin_version = "0.10.2" # x-release-please-version
 # 0.6.1: the floor, because 0.6.0's FIPS opt-out inventory scanned every installed distribution and aborted a
 # FIPS boot on seven botocore opt-outs; 0.6.1 inventories only core and core's own locked closure
 # (unified-systems-com/tap#1414, req-fips-optout-inventory-6). A plugin will carry its own exemptions (tap#1413).
-requires_tap = ">=0.6.1"
+# 0.6.4: the run report (tap#1447); the boto3 collector implements run(self, ctx).
+requires_tap = ">=0.6.4"
 slug = "aws_core"
 name = "TAP AWS Core"
 description = "Resource-type models and edge types for AWS cloud infrastructure."

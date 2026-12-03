@@ -65,6 +65,7 @@ from tap_plugin.aws_core.tests.grid_keys import edge_between, node_id
 
 from tap_cares.secrets.models import Secret, SecretRef
 from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 ACCOUNT = "123456789012"
 GOV_ROLE_ARN = f"arn:aws-us-gov:iam::{ACCOUNT}:role/x"
@@ -620,7 +621,7 @@ def test_default_falsifier_session_inherits_govcloud_fips(monkeypatch) -> None:
 def test_default_falsifier_session_fails_closed_on_a_partition_mismatch(monkeypatch) -> None:
     """A falsifier resolves its own credential independently of any collector run, so a secret
     edited to something partition-inconsistent between runs must be refused here too — this is
-    the same resolve_partition gate Boto3Collector.run() applies, exercised through the
+    the same resolve_partition gate Boto3Collector.run(ctx) applies, exercised through the
     falsifier's own session factory rather than through the collector."""
     from tap_plugin.aws_core import falsifiers
 
@@ -766,7 +767,7 @@ def _run() -> Boto3Collector:
     collector = Boto3Collector(
         fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
-    collector.run()
+    run_with_context(collector)
     return collector
 
 
@@ -778,17 +779,17 @@ class TestCollectorRunInGovCloud:
         _stub_gov(monkeypatch, regions=[GOV_REGION])
         collector = _run()
 
-        assert collector.results["error"] == []
+        assert collector._ctx.report.entries("error") == []
         # The run names its partition.
-        identity = next(e for e in collector.results["info"] if e["message_code"] == "IDENTITY_RESOLVED")
+        identity = next(e for e in collector._ctx.report.entries("info") if e["message_code"] == "IDENTITY_RESOLVED")
         assert identity["message_data"]["partition"] == "aws-us-gov"
         assert identity["message_data"]["use_fips_endpoint"] is True
-        assert "aws-us-gov" in collector.summary
+        assert "aws-us-gov" in collector._ctx.report.summary
         # us-gov-west-1 is the partition's anchor region: in scope, so no invariant warning.
-        assert not [w for w in collector.results["warn"] if w["message_code"] == "REGION_INVARIANT"]
+        assert not [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "REGION_INVARIANT"]
 
         # CloudFront: a clear "not available in this partition" result — not a skipped-with-error warn.
-        info = [e for e in collector.results["info"] if e["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]
+        info = [e for e in collector._ctx.report.entries("info") if e["message_code"] == "SERVICE_NOT_AVAILABLE_IN_PARTITION"]
         # The 22 entries wave 0 could not reach are on the list as well (req-aws-collector-partition-8), except the two
         # kinesisvideo entries, which resolve at their FIPS host and are skipped only with FIPS endpoints off. This run
         # has FIPS on, so the 19 entries of the services with no FIPS endpoint in either GovCloud region are skipped too
@@ -798,7 +799,7 @@ class TestCollectorRunInGovCloud:
         assert not [e for e in info if e["message_data"]["service"] == "kinesisvideo"]
         assert "not available in partition aws-us-gov" in cloudfront[0]["message"]
         assert not [
-            w for w in collector.results["warn"] if w["message_code"] == "ENTRY_SKIPPED" and "cloudfront" in w["message"]
+            w for w in collector._ctx.report.entries("warn") if w["message_code"] == "ENTRY_SKIPPED" and "cloudfront" in w["message"]
         ]
 
         # GovCloud ARNs land as natural keys, unchanged.
@@ -820,7 +821,7 @@ class TestCollectorRunInGovCloud:
     def test_anchor_region_invariant_names_the_govcloud_anchor(self, monkeypatch) -> None:
         _stub_gov(monkeypatch, regions=["us-gov-east-1"])
         collector = _run()
-        warn = [w for w in collector.results["warn"] if w["message_code"] == "REGION_INVARIANT"]
+        warn = [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "REGION_INVARIANT"]
         assert len(warn) == 1 and "us-gov-west-1" in warn[0]["message"]
         assert "us-east-1" not in warn[0]["message"]
 
@@ -832,9 +833,9 @@ class TestCollectorRunInGovCloud:
             fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
         )
         with pytest.raises(collector_mod.Boto3CollectorError, match="belong to partition"):
-            collector.run()
+            run_with_context(collector)
         assert called == []
-        assert [e["message_code"] for e in collector.results["error"]] == ["PARTITION_UNUSABLE"]
+        assert [e["message_code"] for e in collector._ctx.report.entries("error")] == ["PARTITION_UNUSABLE"]
 
 
 class TestSelfTestReportsPartition:

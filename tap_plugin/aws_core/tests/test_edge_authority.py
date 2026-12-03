@@ -53,6 +53,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.transforms import build_tran
 from tap_cares.tests.fakes import fake_config
 
 from .test_boto3_collector_slice import _CANNED, _LB_ARN, _CannedClient, _stub_aws  # noqa: F401 (fixture)
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 _ACCOUNT = "111122223333"
 _LAMBDA_ARN = f"arn:aws:lambda:us-east-1:{_ACCOUNT}:function:worker"
@@ -840,20 +841,20 @@ class TestOtherEdgeProducers:
 
 def _capture(monkeypatch) -> list[dict[str, Any]]:
     documents: list[dict[str, Any]] = []
-    real_submit = Boto3Collector.submit_grift
+    real_submit = Boto3Collector._submit
 
     def _submit(self, document, **kwargs):
         documents.append(document)
         return real_submit(self, document, **kwargs)
 
-    monkeypatch.setattr(Boto3Collector, "submit_grift", _submit)
+    monkeypatch.setattr(Boto3Collector, "_submit", _submit)
     return documents
 
 
 def _run() -> Boto3Collector:
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
-    assert collector.results["error"] == []
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
     return collector
 
 
@@ -872,7 +873,7 @@ class TestThroughTheCollector:
         documents = _capture(monkeypatch)
         collector = _run()
         assert "edge_cases" not in documents[0]["batches"][0]
-        record = next(e for e in collector.results["info"] if e["message_code"] == "EDGE_AUTHORITY_CLAIMS")
+        record = next(e for e in collector._ctx.report.entries("info") if e["message_code"] == "EDGE_AUTHORITY_CLAIMS")
         assert record["message_data"]["emitted"] is False
         assert sum(record["message_data"]["counts"].values()) > 0
 
@@ -891,7 +892,7 @@ class TestThroughTheCollector:
             documents.append(document)
             return SimpleNamespace(imported_batches=[], counts=SimpleNamespace(batches_imported=0))
 
-        monkeypatch.setattr(Boto3Collector, "submit_grift", _judge_only)
+        monkeypatch.setattr(Boto3Collector, "_submit", _judge_only)
         _run()
         claims = documents[0]["batches"][0]["edge_cases"]["authority"]
         rule = next(n for n in documents[0]["batches"][0]["nodes"] if n["entity"]["entity_type"] == _EVENTBRIDGE)
@@ -914,7 +915,7 @@ class TestThroughTheCollector:
             documents.append(document)
             return SimpleNamespace(imported_batches=[], counts=SimpleNamespace(batches_imported=0))
 
-        monkeypatch.setattr(Boto3Collector, "submit_grift", _judge_only)
+        monkeypatch.setattr(Boto3Collector, "_submit", _judge_only)
         _run()
         batch = documents[0]["batches"][0]
         alb = next(n for n in batch["nodes"] if n["entity"]["entity_type"] == "aws_core__aws_alb" and node_key(n) == {"lb_arn": _LB_ARN})
@@ -960,4 +961,4 @@ class TestThroughTheCollector:
         documents = _capture(monkeypatch)
         collector = _run()
         assert documents[0]["batches"][0]["edge_cases"]["authority"]
-        assert any(disposition == "imported" for _, disposition in collector._produced_batches)
+        assert any(disposition == "imported" for _, disposition in collector._ctx.produced_batches)

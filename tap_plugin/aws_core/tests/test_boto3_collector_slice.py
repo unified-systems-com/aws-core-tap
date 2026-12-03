@@ -1,6 +1,6 @@
 """End-to-end vertical-slice proof: canned AWS payload -> real grid.
 
-Drives the real Boto3Collector.run() pipeline (credentials -> manifest ->
+Drives the real Boto3Collector.run(ctx) pipeline (credentials -> manifest ->
 source -> projection -> two-phase edges -> one GRIFT batch -> submit_grift)
 with the AWS boundary stubbed by canned ListFunctions + ListRoles
 responses, and asserts the typed nodes and the non-dangling ASSUMES_ROLE
@@ -24,6 +24,7 @@ from tap_plugin.aws_core.tests.grid_keys import edge_between, find_node_id, node
 
 from tap_cares.secrets.models import Secret, SecretRef
 from tap_cares.tests.fakes import fake_config
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 _ACCOUNT = "111122223333"
 _FN_ARN = f"arn:aws:lambda:us-east-1:{_ACCOUNT}:function:sam-handler"
@@ -588,18 +589,18 @@ def test_canned_lambda_and_role_land_on_grid(_stub_aws):
     collector = Boto3Collector(
         fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
-    collector.run()
+    run_with_context(collector)
 
     # Pipeline completed cleanly: a batch imported, no structured errors.
-    assert collector.results["error"] == []
-    assert any(disposition == "imported" for _, disposition in collector._produced_batches)
-    assert "Collected" in collector.summary
+    assert collector._ctx.report.entries("error") == []
+    assert any(disposition == "imported" for _, disposition in collector._ctx.produced_batches)
+    assert "Collected" in collector._ctx.report.summary
 
     # The audit ledger drained as exactly one structured run-log entry
     # (req-aws-collector-audit-ledger). Fake clients don't fire botocore
     # events, so `calls` is empty here — the live run is the real proof;
     # this guards the drain wiring + shape.
-    ledger_entries = [e for e in collector.results["info"] if e["message_code"] == "AWS_CALL_LEDGER"]
+    ledger_entries = [e for e in collector._ctx.report.entries("info") if e["message_code"] == "AWS_CALL_LEDGER"]
     assert len(ledger_entries) == 1
     assert isinstance(ledger_entries[0]["message_data"]["calls"], list)
 
@@ -685,10 +686,10 @@ def test_unregistered_custom_fn_is_classified_not_fatal(_stub_aws, monkeypatch):
     collector = Boto3Collector(
         fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
-    collector.run()
-    assert collector.results["error"] == []
-    assert collector._produced_batches  # run reached submit_grift
-    skips = [w for w in collector.results["warn"] if w["message_code"] == "ENTRY_SKIPPED"]
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
+    assert collector._ctx.produced_batches  # run reached submit_grift
+    skips = [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "ENTRY_SKIPPED"]
     assert any("route53_zones_with_alias_targets" in s["message"] for s in skips)
 
 
@@ -714,11 +715,11 @@ def test_unregistered_edge_transform_is_classified_not_fatal(_stub_aws, monkeypa
     collector = Boto3Collector(
         fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
-    collector.run()
+    run_with_context(collector)
 
-    assert collector.results["error"] == []
-    assert collector._produced_batches  # run reached submit_grift
-    skips = [w for w in collector.results["warn"] if w["message_code"] == "ENTRY_SKIPPED"]
+    assert collector._ctx.report.entries("error") == []
+    assert collector._ctx.produced_batches  # run reached submit_grift
+    skips = [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "ENTRY_SKIPPED"]
     assert any("s3_bucket_name_from_origin_domain" in s["message"] for s in skips)
 
     # The distribution node still landed — it is appended before the edge
@@ -759,9 +760,9 @@ def test_rejected_grift_batch_fails_loudly_not_silently(_stub_aws, monkeypatch):
         fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
     with pytest.raises(GriftRejectedError):
-        collector.run()
+        run_with_context(collector)
 
-    errs = [e for e in collector.results["error"] if e["message_code"] == "GRIFT_BATCH_REJECTED"]
+    errs = [e for e in collector._ctx.report.entries("error") if e["message_code"] == "GRIFT_BATCH_REJECTED"]
     assert len(errs) == 1
     assert "duplicate_entity_id" in errs[0]["message"]
     assert "nothing landed" in errs[0]["message"]
@@ -769,8 +770,8 @@ def test_rejected_grift_batch_fails_loudly_not_silently(_stub_aws, monkeypatch):
 
 def _run_collector():
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
-    assert collector.results["error"] == []
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
 
 
 def _entry(entity_type: str) -> dict:
@@ -853,13 +854,13 @@ def test_secret_material_is_removed_and_the_rest_is_stored(_stub_aws, monkeypatc
 
     assert _entry(entity_type)["persist_configuration"] is True
     submitted: list[str] = []
-    real_submit = Boto3Collector.submit_grift
+    real_submit = Boto3Collector._submit
 
     def _capture(self, document, **kwargs):
         submitted.append(json.dumps(document, default=str))
         return real_submit(self, document, **kwargs)
 
-    monkeypatch.setattr(Boto3Collector, "submit_grift", _capture)
+    monkeypatch.setattr(Boto3Collector, "_submit", _capture)
     _run_collector()
 
     assert len(submitted) == 1
@@ -947,13 +948,13 @@ def test_origin_header_presence_lands_and_the_value_never_does(_stub_aws, monkey
     from tap_grid.services import get_node
 
     submitted: list[str] = []
-    real_submit = Boto3Collector.submit_grift
+    real_submit = Boto3Collector._submit
 
     def _capture(self, document, **kwargs):
         submitted.append(json.dumps(document, default=str))
         return real_submit(self, document, **kwargs)
 
-    monkeypatch.setattr(Boto3Collector, "submit_grift", _capture)
+    monkeypatch.setattr(Boto3Collector, "_submit", _capture)
     _run_collector()
 
     dist = get_node(node_id("aws_core__aws_cloudfront_distribution", _DIST_ARN))
@@ -1009,15 +1010,15 @@ def test_ecs_describe_denied_still_imports_the_nodes_with_a_gap(_stub_aws, monke
     for op in ("describe_clusters", "describe_services", "describe_tasks"):
         monkeypatch.setattr(_CannedClient, op, _denied, raising=False)
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
-    assert collector.results["error"] == []
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
 
     cluster = get_node(node_id("aws_core__aws_ecs_cluster", _ECS_CLUSTER))
     service = get_node(node_id("aws_core__aws_ecs_service", _ECS_SERVICE))
     task = get_node(node_id("aws_core__aws_ecs_task", _ECS_TASK))
     assert (cluster.name, service.name, task.name) == ("slice", "web", "aaaa1111")
     assert task.last_status is None and task.group is None  # not read: null, never ""
-    gaps = [w for w in collector.results["warn"] if w["message_code"] == "HYDRATE_GAP"]
+    gaps = [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "HYDRATE_GAP"]
     assert {g["message_data"]["entity_type"] for g in gaps} >= {
         "aws_core__aws_ecs_cluster",
         "aws_core__aws_ecs_service",
@@ -1030,7 +1031,7 @@ def _collect_once() -> Boto3Collector:
     collector = Boto3Collector(
         fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
     )
-    collector.run()
+    run_with_context(collector)
     return collector
 
 
@@ -1061,7 +1062,7 @@ def test_a_failed_tag_read_leaves_stored_tags_and_an_empty_read_clears_them(_stu
         m.setattr(_RgtaPaginator, "paginate", denied_sweep)
         m.setattr(_CannedClient, "list_role_tags", denied_role_tags, raising=False)
         second = _collect_once()
-    assert any(w["message_code"] == "RGTA_SWEEP_SKIPPED" for w in second.results["warn"])
+    assert any(w["message_code"] == "RGTA_SWEEP_SKIPPED" for w in second._ctx.report.entries("warn"))
     assert get_node(lam).tags == {"Owner": "sam"}
     assert get_node(role).tags == {"Owner": "sam-aydlette", "Env": "prod"}
 

@@ -24,6 +24,7 @@ import uuid
 
 from tap_auth.actors import COLLECTOR, acting_as, get_builtin_actor
 from tap_cares.collectors.config import CollectorConfig
+from tap_cares.run_context import CollectionContext
 from tap_cares.secrets.models import Secret
 from tap_grid.registry import get_model_class
 
@@ -75,26 +76,29 @@ def _select(include):
 
 def _run(include):
     _select(include)
-    collector = Boto3Collector(CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    config = CollectorConfig(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())
+    collector = Boto3Collector(config)
+    # The run context core hands the collector (req-tap-cares-run-report); everything the run reports lands on it.
+    ctx = CollectionContext(config, collector_class=Boto3Collector, registry_key="aws_core:boto3")
     failed = None
     try:
         # What the collector task does (tap_cares/tasks.py): run as the built-in collector actor.
         with acting_as(get_builtin_actor(COLLECTOR), batch_name="aws_core selection live trial"):
-            collector.run()
+            collector.run(ctx)
     except Boto3CollectorError as exc:
         failed = type(exc).__name__
-    info = [r["message_code"] for r in collector.results["info"]]
+    info = [r["message_code"] for r in ctx.report.entries("info")]
     return {
         "include_types": include,
         "failed": failed,
-        "errors": [e["message_code"] for e in collector.results["error"]],
-        "surfaces": len(collector._surfaces),
-        "declared_no_surfaces": bool(collector._surfaces_declared and not collector._surfaces),
-        "states_completeness": bool(collector._surfaces_declared),
+        "errors": [e["message_code"] for e in ctx.report.entries("error")],
+        "surfaces": len(ctx.surfaces),
+        "declared_no_surfaces": bool(ctx.surfaces_declared and not ctx.surfaces),
+        "states_completeness": bool(ctx.surfaces_declared),
         "edges_not_selected": next(
-            (r["message_data"]["edges"] for r in collector.results["info"] if r["message_code"] == "EDGES_NOT_SELECTED"), 0
+            (r["message_data"]["edges"] for r in ctx.report.entries("info") if r["message_code"] == "EDGES_NOT_SELECTED"), 0
         ),
-        "edge_dropped_warnings": sum(1 for w in collector.results["warn"] if w["message_code"] == "EDGE_DROPPED"),
+        "edge_dropped_warnings": sum(1 for w in ctx.report.entries("warn") if w["message_code"] == "EDGE_DROPPED"),
         "selection_applied": "SELECTION_APPLIED" in info,
     }
 

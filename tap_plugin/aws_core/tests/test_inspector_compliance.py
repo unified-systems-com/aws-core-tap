@@ -28,6 +28,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.compliance import (
     vuln_id_of,
 )
 from tap_plugin.aws_core.collectors.boto3_collector.identity import node_ref
+from tap_plugin.aws_core.tests.run_context_support import with_context
 
 PLUGIN = Path(__file__).resolve().parents[1]
 ACCOUNT = "111122223333"
@@ -301,7 +302,7 @@ def _collector() -> Any:
 
     from tap_cares.tests.fakes import fake_config
 
-    return Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
+    return with_context(Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7())))
 
 
 def _inspector_row(n: int, **extra: Any) -> None:
@@ -347,7 +348,7 @@ def test_stored_rows_are_projected_and_a_filled_cvss_is_kept() -> None:
     _inspector_row(2, vulnerability_id="GHSA-aaaa-bbbb-cccc", status="CLOSED")
     collector = _collector()
     assert collector._project_inspector_findings({"inspector_compliance_findings": True}, ACCOUNT) is None
-    assert collector.results["error"] == []
+    assert collector._ctx.report.entries("error") == []
     findings = get_model_class(FINDING).objects.filter(source="aws_inspector")
     assert findings.count() == 2
     assert {f.status for f in findings} == {"open", "resolved"}
@@ -371,5 +372,5 @@ def test_a_failed_readiness_at_run_time_is_an_error_not_a_failed_run(monkeypatch
     collector = _collector()
     reason = collector._project_inspector_findings({"inspector_compliance_findings": True}, ACCOUNT)
     assert reason == "compliance_core 0.8.7 is older than 0.8.13"
-    [error] = collector.results["error"]
+    [error] = collector._ctx.report.entries("error")
     assert error["message_code"] == "INSPECTOR_COMPLIANCE_PROJECTION_FAILED"

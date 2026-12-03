@@ -30,6 +30,7 @@ from .test_boto3_collector_slice import (
     _FN_ARN,
     _ROLE_ARN,
 )
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 #: The vertical-slice test's canned-AWS fixture, which every test here runs under.
 _stub_aws = slice_tests._stub_aws
@@ -49,7 +50,7 @@ REGION = "us-east-1"
 
 def _run() -> Boto3Collector:
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
+    run_with_context(collector)
     return collector
 
 
@@ -84,12 +85,12 @@ def _legacy_id(name: str) -> uuid.UUID:
 def test_a_rerun_keeps_every_id_and_adds_no_edge() -> None:
     """req-aws-collector-identity-4: the second run finds every row the first wrote."""
     first = _run()
-    assert first.results["error"] == []
+    assert first._ctx.report.entries("error") == []
     nodes, edges = _nodes(), _edges()
     assert nodes and edges
 
     second = _run()
-    assert second.results["error"] == []
+    assert second._ctx.report.entries("error") == []
     assert _nodes() == nodes
     assert _edges() == edges
     groups = Counter(edges.values())
@@ -157,7 +158,7 @@ def test_rows_written_under_uuid5_ids_are_found_not_duplicated() -> None:
     assert imported.success, [(i.code, i.message) for i in imported.errors]
 
     collector = _run()
-    assert collector.results["error"] == []
+    assert collector._ctx.report.entries("error") == []
     assert node_id(LAMBDA, _FN_ARN) == fn_id
     assert node_id(ROLE, _ROLE_ARN) == role_id
     assert [e.entity_id for e in live_edges(ASSUMES_ROLE, fn_id, role_id)] == [edge_id]
@@ -172,14 +173,14 @@ def test_a_tombstoned_resource_returns_with_a_new_id_and_the_batch_does_not_wedg
     from tap_grid.models import Entity
     from tap_grid.services import delete_node
 
-    assert _run().results["error"] == []
+    assert _run()._ctx.report.entries("error") == []
     old_role = node_id(ROLE, _ROLE_ARN)
     fn = node_id(LAMBDA, _FN_ARN)
     assert delete_node(old_role).success
     assert find_node_id(ROLE, _ROLE_ARN) is None
 
     again = _run()
-    assert again.results["error"] == []
+    assert again._ctx.report.entries("error") == []
     new_role = node_id(ROLE, _ROLE_ARN)
     assert new_role != old_role
     assert Entity.objects.get(pk=old_role).deleted_at is not None
@@ -201,20 +202,20 @@ def test_a_tombstoned_parent_is_the_new_id_in_its_completeness_surface() -> None
     footprint_key = {"account_id": _ACCOUNT, "region_code": REGION}
     first = _run()
     old = node_id(FOOTPRINT, footprint_key)
-    vpcs = [s for s in first._surfaces if s["relation"] == "account_region.vpcs"]
+    vpcs = [s for s in first._ctx.surfaces if s["relation"] == "account_region.vpcs"]
     assert [s["subject"] for s in vpcs] == [str(old)]
 
     assert delete_node(old).success
     again = _run()
-    assert again.results["error"] == []
+    assert again._ctx.report.entries("error") == []
     new = node_id(FOOTPRINT, footprint_key)
     assert new != old
-    (surface,) = [s for s in again._surfaces if s["relation"] == "account_region.vpcs"]
+    (surface,) = [s for s in again._ctx.surfaces if s["relation"] == "account_region.vpcs"]
     assert surface["subject"] == str(new)
     assert _resolve_parent(surface) == (new, "HOSTS_VPC__aws_core")
     # The canned AWS here has no account to collect, so the account-scoped listings' parent is not in
     # the batch: their subject stays the account's ref, its source locator, and derives nothing.
-    account_subjects = {s["subject"] for s in again._surfaces if s["relation"].startswith("account.")}
+    account_subjects = {s["subject"] for s in again._ctx.surfaces if s["relation"].startswith("account.")}
     assert account_subjects == {f"aws_core__aws_account:{_ACCOUNT}"}
     assert find_node_id("aws_core__aws_account", _ACCOUNT) is None
 
@@ -224,15 +225,15 @@ def test_a_tombstoned_parent_is_the_new_id_in_its_completeness_surface() -> None
 def test_an_endpoint_the_batch_does_not_carry_resolves_to_the_row_on_the_grid(monkeypatch) -> None:
     """req-aws-collector-identity-3: a later run that cannot list the role still names it by key, and
     core finds the row the earlier run wrote — the edge is the same edge, not a skip."""
-    assert _run().results["error"] == []
+    assert _run()._ctx.report.entries("error") == []
     role, fn = node_id(ROLE, _ROLE_ARN), node_id(LAMBDA, _FN_ARN)
     (edge,) = live_edges(ASSUMES_ROLE, fn, role)
 
     monkeypatch.setitem(_CANNED, "list_roles", {"Roles": []})
     again = _run()
-    assert again.results["error"] == []
+    assert again._ctx.report.entries("error") == []
     assert [e.entity_id for e in live_edges(ASSUMES_ROLE, fn, role)] == [edge.entity_id]
-    skipped = [w for w in again.results["warn"] if w["message_code"] == "GRIFT_EDGES_SKIPPED"]
+    skipped = [w for w in again._ctx.report.entries("warn") if w["message_code"] == "GRIFT_EDGES_SKIPPED"]
     assert not any(s["edge_type"] == ASSUMES_ROLE for w in skipped for s in w["message_data"]["skips"])
 
 
@@ -242,9 +243,9 @@ def test_an_endpoint_that_names_nothing_is_skipped_and_recorded_never_minted(mon
     """A key naming no live node is never created: core skips the edge and the run record names it."""
     monkeypatch.setitem(_CANNED, "list_roles", {"Roles": []})
     collector = _run()
-    assert collector.results["error"] == []
+    assert collector._ctx.report.entries("error") == []
     assert find_node_id(ROLE, _ROLE_ARN) is None
-    (warning,) = [w for w in collector.results["warn"] if w["message_code"] == "GRIFT_EDGES_SKIPPED"]
+    (warning,) = [w for w in collector._ctx.report.entries("warn") if w["message_code"] == "GRIFT_EDGES_SKIPPED"]
     assert ASSUMES_ROLE in {s["edge_type"] for s in warning["message_data"]["skips"]}
 
 
@@ -262,11 +263,11 @@ def test_a_node_with_a_hole_in_its_key_fails_the_run_and_writes_nothing(monkeypa
 
     monkeypatch.setattr(collector_mod, "footprint_envelopes", _thin)
     submitted: list[Any] = []
-    monkeypatch.setattr(Boto3Collector, "submit_grift", lambda self, doc, **kw: submitted.append(doc))
+    monkeypatch.setattr(Boto3Collector, "_submit", lambda self, doc, **kw: submitted.append(doc))
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
     with pytest.raises(Boto3CollectorError, match="region_code"):
-        collector.run()
-    assert [e["message_code"] for e in collector.results["error"]] == ["IDENTITY_INCOMPLETE"]
+        run_with_context(collector)
+    assert [e["message_code"] for e in collector._ctx.report.entries("error")] == ["IDENTITY_INCOMPLETE"]
     assert submitted == []
     assert _nodes() == {}
 
@@ -277,10 +278,10 @@ def test_an_edge_type_with_no_identity_keeps_its_uuid5_id_across_runs(monkeypatc
     """An edge type with no declared identity (RESOLVES_TO_TARGET, read as undeclared here): it keeps the explicit uuid5 id it had, so
     a re-run replaces it in place instead of adding a ref-addressed copy each time."""
     read_as_undeclared(monkeypatch)
-    assert _run().results["error"] == []
+    assert _run()._ctx.report.entries("error") == []
     expected = _legacy_id(f"edge:{RESOLVES}:{_RECORD_KEY}->{_DIST_ARN}")
     assert edge_between(RESOLVES, RECORD, _RECORD_KEY, DIST, _DIST_ARN).entity_id == expected
-    assert _run().results["error"] == []
+    assert _run()._ctx.report.entries("error") == []
     assert edge_between(RESOLVES, RECORD, _RECORD_KEY, DIST, _DIST_ARN).entity_id == expected
 
 
@@ -291,10 +292,10 @@ def test_an_edge_written_while_its_type_was_undeclared_is_found_again_once_the_t
     edge a later run finds by (type, source, target), not a second one beside it."""
     with monkeypatch.context() as old:
         read_as_undeclared(old)
-        assert _run().results["error"] == []
+        assert _run()._ctx.report.entries("error") == []
     record, dist = node_id(RECORD, _RECORD_KEY), node_id(DIST, _DIST_ARN)
     (before,) = live_edges(RESOLVES, record, dist)
-    assert _run().results["error"] == []  # now the real, declared definition
+    assert _run()._ctx.report.entries("error") == []  # now the real, declared definition
     after = live_edges(RESOLVES, record, dist)
     assert len(after) == 1, "the upgrade left a second live edge beside the one the old definition wrote"
     assert after[0].entity_id == before.entity_id
@@ -310,16 +311,16 @@ def test_an_undeclared_edge_ended_on_the_grid_is_left_out_not_a_wedge(monkeypatc
     from tap_grid.services import delete_node
 
     read_as_undeclared(monkeypatch)
-    assert _run().results["error"] == []
+    assert _run()._ctx.report.entries("error") == []
     old_record = node_id(RECORD, _RECORD_KEY)
     edge_id = _legacy_id(f"edge:{RESOLVES}:{_RECORD_KEY}->{_DIST_ARN}")
     assert delete_node(old_record).success
     assert Entity.objects.get(pk=edge_id).deleted_at is not None
 
     again = _run()
-    assert again.results["error"] == []
+    assert again._ctx.report.entries("error") == []
     assert node_id(RECORD, _RECORD_KEY) != old_record
-    (notice,) = [w for w in again.results["warn"] if w["message_code"] == "UNDECLARED_EDGE_RETIRED"]
+    (notice,) = [w for w in again._ctx.report.entries("warn") if w["message_code"] == "UNDECLARED_EDGE_RETIRED"]
     assert str(edge_id) in notice["message"]
     assert live_edges(RESOLVES, node_id(RECORD, _RECORD_KEY), node_id(DIST, _DIST_ARN)) == []
 
@@ -343,7 +344,7 @@ def test_retired_ids_are_asked_of_the_grid_read_service_and_a_missing_id_is_sent
         return answers[-1]
 
     monkeypatch.setattr(grid_services, "entity_liveness", _spy)
-    assert _run().results["error"] == []
+    assert _run()._ctx.report.entries("error") == []
     expected = _legacy_id(f"edge:{RESOLVES}:{_RECORD_KEY}->{_DIST_ARN}")
     assert len(asked) == 1
     assert answers[0][expected] == "missing"

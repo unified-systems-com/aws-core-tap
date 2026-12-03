@@ -43,6 +43,7 @@ from tap_plugin.computing_core.key_dimensions import HOST_TYPE_ENTRY, HOST_TYPES
 from tap_cares.tests.fakes import fake_config
 
 from . import test_boto3_collector_slice as slice_tests
+from tap_plugin.aws_core.tests.run_context_support import run_with_context
 
 _REGION = "us-east-1"
 _ACCOUNT = "111122223333"
@@ -572,8 +573,8 @@ def _run():
     from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collector
 
     collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-    collector.run()
-    assert collector.results["error"] == []
+    run_with_context(collector)
+    assert collector._ctx.report.entries("error") == []
     return collector
 
 
@@ -670,13 +671,13 @@ class TestImportedThroughCore:
 
         _run()
         submitted: list[dict[str, Any]] = []
-        real_submit = Boto3Collector.submit_grift
+        real_submit = Boto3Collector._submit
 
         def _capture(self, document, **kwargs):
             submitted.append(json.loads(json.dumps(document, default=str)))
             return real_submit(self, document, **kwargs)
 
-        monkeypatch.setattr(Boto3Collector, "submit_grift", _capture)
+        monkeypatch.setattr(Boto3Collector, "_submit", _capture)
         _run()
         (batch,) = submitted[0]["batches"]
         (host,) = [n for n in batch["nodes"] if n["entity"]["entity_type"] == HOST_TYPE]
@@ -695,25 +696,25 @@ class TestImportedThroughCore:
 
         monkeypatch.setattr(collector_mod, "image_writes", broken)
         submitted: list[dict[str, Any]] = []
-        real_submit = Boto3Collector.submit_grift
+        real_submit = Boto3Collector._submit
 
         def _capture(self, document, **kwargs):
             submitted.append(json.loads(json.dumps(document, default=str)))
             return real_submit(self, document, **kwargs)
 
-        monkeypatch.setattr(Boto3Collector, "submit_grift", _capture)
+        monkeypatch.setattr(Boto3Collector, "_submit", _capture)
         collector = Boto3Collector(fake_config(collector_entity_id=uuid.uuid7(), collection_job_entity_id=uuid.uuid7()))
-        collector.run()
+        run_with_context(collector)
 
         (batch,) = submitted[0]["batches"]
         assert [n for n in batch["nodes"] if n["entity"]["entity_type"] == CONTAINER_TYPE]
         assert [n for n in batch["nodes"] if n["entity"]["entity_type"] in (HOST_TYPE, IMAGE_TAG_TYPE)] == []
         assert [e for e in batch["edges"] if e["edge"]["edge_type"] in (RUNS_IMAGE, TAGS_IMAGE)] == []
         assert find_node_id(CONTAINER_TYPE, _SLICE_CONTAINER) is not None  # imported
-        (error,) = collector.results["error"]
+        (error,) = collector._ctx.report.entries("error")
         assert error["message_code"] == "ECS_IMAGE_WRITES_FAILED"
         assert error["message_data"] == {"containers": 1, "exception": "RuntimeError"}
-        assert "ECS container images NOT staged (RuntimeError)" in collector.summary
+        assert "ECS container images NOT staged (RuntimeError)" in collector._ctx.report.summary
 
     def test_a_docker_hub_tag_lands_canonical_and_joins_the_one_a_scanner_wrote(self, monkeypatch):
         """computing_core 0.10.9 stores nginx:1.25 as docker.io/library/nginx:1.25, so ECS's short spelling and a

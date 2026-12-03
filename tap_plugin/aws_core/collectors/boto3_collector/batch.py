@@ -6,7 +6,7 @@ Spec: plugins/aws_core/specs/spec-aws-core-collector-v0.md
 A document-shaper: it turns the run's node + edge envelopes plus
 provenance into the GRIFT document root, mirroring the KSI reference
 collector's shape in ``aws_core``'s own format. It never
-submits — submission via ``self.submit_grift`` is the runtime integration's
+submits — submission via the run context's ``submit_grift`` is the runtime integration's
 job (``req-aws-collector-grift-batch-3``). The batch carries no deletion or
 tombstone content (``req-aws-collector-grift-batch-4``); v0 has no
 implied-absence semantics.
