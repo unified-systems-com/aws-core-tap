@@ -1,8 +1,10 @@
 """One real read-only call per service in each GovCloud region and FIPS setting, to settle the DNS matrix.
 
-Run inside the stack's web container (it needs the collector's own secret):
+Run inside the stack's web container (it needs the collector's own secret), naming the run configuration's settings
+file and its envelope, as ``wave0_smoke.py`` does:
 
-    scripts/dc exec -T web uv run python manage.py shell -c \\
+    scripts/dc exec -T -e AWS_CORE_RUN_SETTINGS=/app/settings.json -e AWS_CORE_SECRET_REF=aws_core:boto_collector web \\
+      uv run python manage.py shell -c \\
       "RUN_AVAILABILITY_CALLS = True; exec(open('/app/_dev-plugins/aws_core/tools/validate/availability_calls.py').read())"
 
 ``availability_matrix.py`` looked hosts up in DNS; that says a host has no record, not that a signed call to it fails.
@@ -33,6 +35,31 @@ import readguard  # noqa: E402
 REGIONS = ("us-gov-west-1", "us-gov-east-1")
 
 
+def _run_settings():
+    """The run configuration this tool runs with: its settings from the JSON file ``AWS_CORE_RUN_SETTINGS`` names and
+    its ``secret_ref`` from ``AWS_CORE_SECRET_REF``. Both are required (req-aws-collector-run-configuration)."""
+    import os
+
+    with open(os.environ["AWS_CORE_RUN_SETTINGS"], encoding="utf-8") as fh:
+        return json.load(fh), os.environ["AWS_CORE_SECRET_REF"]
+
+
+def _session():
+    """The session a run of that configuration reads with: the envelope's own credential, or the configured role
+    assumed from its base credential (the same helpers ``Boto3Collector.run`` uses)."""
+    _secret, data = cred.resolve_run(*_run_settings())
+    if cred.is_assumed_role(data):
+        base = collector_mod.build_session(cred.base_creds(data))
+        return cred.assume_role_session(
+            base,
+            data,
+            cred.liveness_region(data),
+            role_session_name="tap-aws-core-availability-calls",
+            timeout_seconds=30,
+        )
+    return collector_mod.build_session(data)
+
+
 def _probe_entries(services):
     chosen = {}
     for entry in manifest_entries():
@@ -55,8 +82,7 @@ def _call(session, entry, region, fips):
 
 
 def main(matrix_services):
-    secret = cred.resolve_aws_secret(cred.secret_ref_of(__import__("os").environ["AWS_CORE_SECRET_REF"]))
-    session = collector_mod.build_session(secret.data)
+    session = _session()
     readguard.install(session)
     entries = _probe_entries(set(matrix_services))
     jobs = [(entry, region, fips) for entry in entries.values() for region in REGIONS for fips in (False, True)]
