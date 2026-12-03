@@ -27,8 +27,8 @@ dynamic = ["version"]
 # so it installs beside 0.13 unchanged.
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
-    "boto3==1.44.7",
-    "botocore==1.44.7",
+    "boto3==1.44.15",
+    "botocore==1.44.15",
     "computing-core-tap>=0.12.0,<0.14",
 ]
 
