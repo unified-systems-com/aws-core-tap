@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.3](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.2...v0.10.3) (2026-12-03)
+
+
+### Features
+
+* cut over the boto3 collector to the run report (tap[#1447](https://github.com/unified-systems-com/aws-core-tap/issues/1447)) ([b45d5b3](https://github.com/unified-systems-com/aws-core-tap/commit/b45d5b302937e0ac933d31907350bcbba6fccdee))
+* cut over to the run report (tap[#1447](https://github.com/unified-systems-com/aws-core-tap/issues/1447)) ([abdafeb](https://github.com/unified-systems-com/aws-core-tap/commit/abdafebd1c0edbf1d294f87acbdf2c1a38660646))
+* require core v0.6.4, the run report's release ([edbdfec](https://github.com/unified-systems-com/aws-core-tap/commit/edbdfec05e880999d1122828d1d28bcb3a936c5c))
+
+
+### Bug Fixes
+
+* **deps:** update aws sdk to v1.44.15 ([24bdcf8](https://github.com/unified-systems-com/aws-core-tap/commit/24bdcf812ee28400bf8929b9e5f1d97dbea3cb21))
+* **deps:** update aws sdk to v1.44.15 ([bad4a8f](https://github.com/unified-systems-com/aws-core-tap/commit/bad4a8f4e6d82eb123d00806b8935c3b18f6a46b))
+
 ## [0.10.2](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.1...v0.10.2) (2026-11-30)
 
 
