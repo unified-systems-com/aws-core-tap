@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.4](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.3...v0.10.4) (2026-12-03)
+
+
+### Features
+
+* boto3 collector takes a run configuration; run settings leave the envelope ([176662f](https://github.com/unified-systems-com/aws-core-tap/commit/176662f83cfdfeac8203e430e4ed5daaab4b3cdb))
+* boto3 collector takes a run configuration; run settings leave the envelope ([391ac18](https://github.com/unified-systems-com/aws-core-tap/commit/391ac188a2de9a87fb8bd1e11a114cc12329e193))
+
+
+### Bug Fixes
+
+* availability_calls reads the run configuration like the other live tools ([73254c6](https://github.com/unified-systems-com/aws-core-tap/commit/73254c69ca83968e9ffcff805b1c0fe02efd00b8))
+* delete the v0.10 not_configurable seed with a GRIFT deletes entry ([b490e57](https://github.com/unified-systems-com/aws-core-tap/commit/b490e570b905a403aeeece4b33da7d432d0ddf6f))
+* refuse a secret_ref outside aws_core; falsifier regions follow each run ([bc949a7](https://github.com/unified-systems-com/aws-core-tap/commit/bc949a74f830fc7dc2ebb1f28bd3bc81e698299a))
+
 ## [0.10.3](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.2...v0.10.3) (2026-12-03)
 
 
