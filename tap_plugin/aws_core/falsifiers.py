@@ -868,6 +868,13 @@ class _OrganizationsFalsifier(_AwsFalsifier):
     ) -> None:
         super().__init__(session, account_id, session_factory)
         self._region_name = region
+        self._region_injected = region is not None
+
+    def _begin_run(self, batch_id: str) -> None:
+        # The region comes from the run's configuration revision, which can differ from one run to the next.
+        if batch_id != self._batch_id and not self._region_injected:
+            self._region_name = None
+        super()._begin_run(batch_id)
 
     def _region(self) -> str:
         if self._region_name is None:
@@ -2560,8 +2567,15 @@ class AccountAssignmentFalsifier(_LandingZoneFalsifier):
     def __init__(self, *args: Any, org_region: str | None = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._org_region = org_region
+        self._org_region_injected = org_region is not None
         self._session_for_org: ProbeSession | None = None
         self._credential_account = ""
+
+    def _begin_run(self, batch_id: str) -> None:
+        # The region comes from the run's configuration revision, which can differ from one run to the next.
+        if batch_id != self._batch_id and not self._org_region_injected:
+            self._org_region = None
+        super()._begin_run(batch_id)
 
     def _organizations_region(self) -> str:
         if self._org_region is None:

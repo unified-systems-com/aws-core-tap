@@ -26,7 +26,7 @@ from tap_cares.exceptions import SecretNotFoundError
 from tap_cares.registry import collector_registry
 from tap_cares.secrets.models import Secret, SecretRef
 
-from .runconfig_support import SECRET_REF, fake_config, settings
+from .runconfig_support import ENVELOPE_REF, fake_config, settings
 
 _REF = SecretRef(scope="aws_core", key="boto_collector")
 
@@ -102,7 +102,7 @@ class TestCollectorShape:
 
 
 def _config():
-    return fake_config(settings=settings(["us-east-1", "us-west-2"]), secret_ref=SECRET_REF)
+    return fake_config(settings=settings(["us-east-1", "us-west-2"]), secret_ref=ENVELOPE_REF)
 
 
 class TestSelfTest:

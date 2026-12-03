@@ -19,7 +19,7 @@ from tap_cares.exceptions import SecretValidationError
 from tap_cares.secrets import SecretRef
 from tap_cares.secrets.models import Secret
 
-from .runconfig_support import REF, SECRET_REF, settings
+from .runconfig_support import REF, ENVELOPE_REF, settings
 
 
 def _secret(kind: str, data: dict[str, Any]) -> Secret:
@@ -49,14 +49,14 @@ def _serve(monkeypatch, kind: str, data: dict[str, Any]) -> None:
 
 def test_resolve_accepts_assumed_role_kind(monkeypatch):
     _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED))
-    secret, data = cred.resolve_run(settings(access=_ASSUME), SECRET_REF)
+    secret, data = cred.resolve_run(settings(access=_ASSUME), ENVELOPE_REF)
     assert secret.kind == cred.AWS_ASSUMED_ROLE_KIND
     assert cred.is_assumed_role(data)
 
 
 def test_resolve_still_accepts_static_kind(monkeypatch):
     _serve(monkeypatch, cred.AWS_SECRET_KIND, dict(_VALID_STATIC))
-    secret, data = cred.resolve_run(settings(), SECRET_REF)
+    secret, data = cred.resolve_run(settings(), ENVELOPE_REF)
     assert secret.kind == cred.AWS_SECRET_KIND
     assert not cred.is_assumed_role(data)
 
@@ -101,7 +101,7 @@ def test_expected_account_id_is_a_setting_on_both_kinds(monkeypatch):
         (cred.AWS_ASSUMED_ROLE_KIND, _VALID_ASSUMED, _ASSUME),
     ):
         _serve(monkeypatch, kind, dict(envelope))
-        _secret_, data = cred.resolve_run(settings(access=access, expected_account_id="123456789012"), SECRET_REF)
+        _secret_, data = cred.resolve_run(settings(access=access, expected_account_id="123456789012"), ENVELOPE_REF)
         assert data["expected_account_id"] == "123456789012"
 
 
@@ -109,7 +109,7 @@ def test_a_malformed_expected_account_id_is_refused(monkeypatch):
     # The 12-digit pattern: a typo'd or truncated account id must fail at resolution, not silently never match.
     _serve(monkeypatch, cred.AWS_SECRET_KIND, dict(_VALID_STATIC))
     with pytest.raises(cred.CredentialError, match="expected_account_id"):
-        cred.resolve_run(settings(expected_account_id="12345"), SECRET_REF)
+        cred.resolve_run(settings(expected_account_id="12345"), ENVELOPE_REF)
 
 
 def test_the_endpoint_shape_is_shared_by_both_kinds():
@@ -209,7 +209,7 @@ def test_account_mismatch_error():
 @pytest.mark.spec("req-aws-core-secret-selection-1")
 def test_settings_without_narrowing_validate(monkeypatch):
     _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED))
-    _secret_, data = cred.resolve_run(settings(access=_ASSUME), SECRET_REF)
+    _secret_, data = cred.resolve_run(settings(access=_ASSUME), ENVELOPE_REF)
     assert data["include_types"] is None and data["accounts_allowed"] is None
 
 
@@ -224,7 +224,7 @@ def test_both_kinds_run_with_valid_selection_settings(monkeypatch, kind):
         exclude_types=["ec2:vpc"],
         accounts_allowed=["123456789012"],
     )
-    assert cred.resolve_run(narrowed, SECRET_REF)[1]["include_types"] == ["ec2:*", "*:*_policy"]
+    assert cred.resolve_run(narrowed, ENVELOPE_REF)[1]["include_types"] == ["ec2:*", "*:*_policy"]
 
 
 @pytest.mark.spec("req-aws-core-secret-selection-3")
@@ -242,7 +242,7 @@ def test_both_kinds_run_with_valid_selection_settings(monkeypatch, kind):
 def test_a_selection_outside_the_grammar_is_refused(monkeypatch, bad):
     _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED))
     with pytest.raises(cred.CredentialError):
-        cred.resolve_run(settings(access=_ASSUME, **bad), SECRET_REF)
+        cred.resolve_run(settings(access=_ASSUME, **bad), ENVELOPE_REF)
 
 
 @pytest.mark.spec("req-aws-core-secret-selection-5")
@@ -260,7 +260,7 @@ def test_retire_within_selection_is_not_a_setting(monkeypatch):
     # refused by name.
     _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, dict(_VALID_ASSUMED))
     with pytest.raises(cred.CredentialError):
-        cred.resolve_run({**settings(access=_ASSUME), "retire_within_selection": False}, SECRET_REF)
+        cred.resolve_run({**settings(access=_ASSUME), "retire_within_selection": False}, ENVELOPE_REF)
     _serve(monkeypatch, cred.AWS_ASSUMED_ROLE_KIND, {**_VALID_ASSUMED, "retire_within_selection": True})
     with pytest.raises(SecretValidationError, match="retire_within_selection"):
         cred.resolve_aws_secret(REF)

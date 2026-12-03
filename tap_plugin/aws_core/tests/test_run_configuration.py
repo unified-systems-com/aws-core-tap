@@ -148,6 +148,33 @@ def test_a_run_configuration_without_a_secret_ref_is_refused() -> None:
         cred.resolve_run(settings(), "")
 
 
+def test_an_envelope_outside_the_plugins_scope_is_refused_before_it_is_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cred, "resolve_secret", lambda _ref: pytest.fail("no envelope may be resolved"))
+    with pytest.raises(cred.CredentialError, match="'other_plugin'"):
+        cred.resolve_run(settings(), "other_plugin:key")
+
+
+@pytest.mark.django_db
+def test_falsifier_regions_follow_each_runs_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One registered falsifier instance serves every run: a region read from one run's revision is not reused by the
+    next run, which may name another configuration."""
+    from tap_plugin.aws_core import falsifiers
+
+    regions = {"batch-1": ["us-west-2"], "batch-2": ["eu-west-1"]}
+    monkeypatch.setattr(falsifiers, "run_data_of", lambda batch_id: {"regions": regions[batch_id]})
+    for falsifier, read in (
+        (falsifiers.OrganizationalUnitFalsifier(session=object(), account_id=_ACCOUNT), "_region"),
+        (falsifiers.AccountAssignmentFalsifier(session=object(), account_id=_ACCOUNT), "_organizations_region"),
+        (falsifiers.LandingZoneFalsifier(session=object(), account_id=_ACCOUNT), "_allowed_regions"),
+    ):
+        seen = []
+        for batch_id in ("batch-1", "batch-2"):
+            falsifier._begin_run(batch_id)
+            got = getattr(falsifier, read)()
+            seen.append(got if isinstance(got, str) else got[0])
+        assert seen == ["us-west-2", "eu-west-1"], type(falsifier).__name__
+
+
 # --- a run reads its settings from the configuration ----------------------------------------------------------------
 
 

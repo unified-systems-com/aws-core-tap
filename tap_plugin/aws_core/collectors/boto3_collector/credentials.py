@@ -184,14 +184,24 @@ def resolve_aws_secret(ref: SecretRef) -> Secret:
     return secret
 
 
+#: The one envelope scope a configuration of this collector may name: its own plugin's. The collector declares no
+#: SECRET_SCOPES, so core refuses any other at save and at run start (req-tap-cares-runconfig-credential-7); the
+#: collector refuses it too, before anything is resolved, where it reads a configuration itself (self-test, falsifier).
+ENVELOPE_SCOPE = "aws_core"
+
+
 def secret_ref_of(qualified: str) -> SecretRef:
     """The ``SecretRef`` a run configuration's ``secret_ref`` (``scope:key``) names.
 
-    Raises ``CredentialError`` when it names none: a run of this collector always reads an envelope, and core refuses a
-    configuration whose ref is malformed or of an undeclared kind before the collector sees it."""
+    Raises ``CredentialError`` when it names none, or names an envelope outside this plugin's scope: a run of this
+    collector always reads an ``aws_core`` envelope."""
     scope, sep, key = (qualified or "").partition(":")
     if not sep or not scope or not key:
         raise CredentialError("the run configuration names no secret_ref (scope:key of an aws_core envelope)")
+    if scope != ENVELOPE_SCOPE:
+        raise CredentialError(
+            f"the run configuration's secret_ref is in scope {scope!r}; it must name an aws_core envelope"
+        )
     return SecretRef(scope=scope, key=key)
 
 

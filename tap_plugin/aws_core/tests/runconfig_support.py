@@ -25,7 +25,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.run_settings import ACCESS_A
 from tap_cares.collectors.config import CollectorConfig
 from tap_cares.secrets.models import Secret, SecretRef
 
-SECRET_REF = "aws_core:boto_collector"
+ENVELOPE_REF = "aws_core:boto_collector"
 REF = SecretRef(scope="aws_core", key="boto_collector")
 
 #: The keys an envelope keeps (credentials.KIND_SCHEMAS).
@@ -45,7 +45,7 @@ _UNSET: dict[str, Any] = {
     "generate_credential_report": False,
 }
 
-_current: dict[str, Any] = {"settings": {}, "secret_ref": SECRET_REF, "legacy": None}
+_current: dict[str, Any] = {"settings": {}, "secret_ref": ENVELOPE_REF, "legacy": None}
 
 
 def settings(regions: list[str] | None = None, **overrides: Any) -> dict[str, Any]:
@@ -82,13 +82,13 @@ def install(monkeypatch: pytest.MonkeyPatch, secret: Secret, **setting_overrides
     served = replace(secret, data=envelope)
 
     def resolve(ref: Any) -> Secret:
-        if f"{ref.scope}:{ref.key}" != SECRET_REF:
+        if f"{ref.scope}:{ref.key}" != ENVELOPE_REF:
             raise LookupError("not loaded")
         return served
 
     monkeypatch.setattr(cred, "resolve_secret", resolve)
     monkeypatch.setitem(_current, "settings", split_settings)
-    monkeypatch.setitem(_current, "secret_ref", SECRET_REF)
+    monkeypatch.setitem(_current, "secret_ref", ENVELOPE_REF)
     monkeypatch.setitem(_current, "legacy", secret)
     return fake_config()
 
