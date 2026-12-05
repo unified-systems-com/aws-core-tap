@@ -4,6 +4,7 @@ the number of sessions the run builds, the endpoint probe's included, and nothin
 from __future__ import annotations
 
 import gc
+import threading
 import weakref
 
 import pytest
@@ -61,15 +62,16 @@ class TestModelsLoadedOnce:
 
     @pytest.mark.spec("req-aws-collector-phased-batches-6")
     def test_the_run_releases_its_loader_and_the_probe_clients(self, parsed):
-        with model_loader.run_models() as loader:
+        with model_loader.run_models() as scope:
             _build_ec2_three_ways()
-            held = weakref.ref(loader)
-            assert endpoint_probe._CLIENTS
-        del loader
+            held = weakref.ref(scope.loader)
+            assert scope.probe_clients
+            # The run's probe clients are the run's: nothing reached the process-wide cache.
+            assert not endpoint_probe._CLIENTS
+            assert endpoint_probe._SESSION is None
+        del scope
         gc.collect()
         assert model_loader.current() is None
-        assert not endpoint_probe._CLIENTS
-        assert endpoint_probe._SESSION is None
         assert held() is None
 
     @pytest.mark.spec("req-aws-collector-phased-batches-6")
@@ -81,7 +83,7 @@ class TestModelsLoadedOnce:
         assert _ec2(parsed, "service-2") == 2
 
     @pytest.mark.spec("req-aws-collector-phased-batches-6")
-    def test_scopes_nest_and_only_the_outermost_releases(self, parsed):
+    def test_a_nested_scope_joins_the_open_one_and_only_the_opener_closes_it(self, parsed):
         with model_loader.run_models() as outer:
             with model_loader.run_models() as inner:
                 assert inner is outer
@@ -89,8 +91,43 @@ class TestModelsLoadedOnce:
         assert model_loader.current() is None
 
     @pytest.mark.spec("req-aws-collector-phased-batches-6")
+    def test_two_overlapping_runs_on_two_threads_keep_their_own_scopes(self, parsed):
+        """Review of PR 335 (Codex): runs that overlap in one process must not share a loader or release each
+        other's probe clients."""
+        opened = threading.Barrier(2)
+        first_closed = threading.Event()
+        seen: dict[str, object] = {}
+
+        def first():
+            with model_loader.run_models() as scope:
+                endpoint_probe.request_host("ec2", _REGION, "DescribeInstances")
+                seen["first"] = scope.loader
+                opened.wait()
+            first_closed.set()
+
+        def second():
+            with model_loader.run_models() as scope:
+                endpoint_probe.request_host("ec2", _REGION, "DescribeInstances")
+                seen["second"] = scope.loader
+                opened.wait()
+                first_closed.wait()
+                # The first run closed; this run's scope and its probe clients are untouched.
+                seen["second_after"] = model_loader.current()
+                seen["second_clients"] = len(scope.probe_clients)
+
+        threads = [threading.Thread(target=first), threading.Thread(target=second)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert seen["first"] is not seen["second"]
+        assert seen["second_after"] is not None and seen["second_after"].loader is seen["second"]
+        assert seen["second_clients"] == 1
+
+    @pytest.mark.spec("req-aws-collector-phased-batches-6")
     def test_sessions_sharing_the_loader_do_not_grow_its_search_paths(self):
-        with model_loader.run_models() as loader:
+        with model_loader.run_models() as scope:
+            loader = scope.loader
             cred.build_session(_IDENTITY_A)
             before = list(loader.search_paths)
             for _ in range(5):

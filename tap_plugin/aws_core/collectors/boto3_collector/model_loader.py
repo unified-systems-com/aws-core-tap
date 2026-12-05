@@ -6,10 +6,15 @@ again. Measured on the GovCloud sandbox (aws-parallel, 2026-12-05, ``tracemalloc
 when its reads ended was these parsed documents, loaded twice: once by the run's session and once by the endpoint
 probe's own session (``endpoint_probe``). A fan-out run would pay it again for every member account.
 
-:func:`run_models` opens a scope in which every session built through :func:`attach` shares one loader, the probe's
-included, so each model is parsed once per run. When the scope closes, the loader and the probe's clients are
-released, so nothing parsed for a run outlives it in a long-lived worker. A session built outside any scope keeps
-botocore's own per-session loader, as before.
+:func:`run_models` opens a scope holding one loader, and the endpoint probe's session and clients built on it. Every
+session built through :func:`attach` inside the scope shares the loader, so each model is parsed once per run. The
+scope is the run's own: it lives in a :class:`contextvars.ContextVar`, so two runs in one process, on two threads,
+each have their own and neither releases the other's. When the scope closes, nothing refers to its loader or its probe
+clients any more, so nothing parsed for a run outlives it. A session built outside any scope keeps botocore's own
+per-session loader, as before.
+
+A thread started inside a run does not inherit the scope by itself: a worker that builds sessions for the run must be
+started in a copy of the run's context (``contextvars.copy_context().run``).
 """
 
 from __future__ import annotations
@@ -18,14 +23,12 @@ import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from typing import Any
 
 import botocore.session
 from botocore.loaders import Loader
-
-_LOCK = threading.Lock()
-_LOADER: Loader | None = None
-_DEPTH = 0
 
 
 class _UniquePaths(list[str]):
@@ -44,6 +47,20 @@ class _UniquePaths(list[str]):
             self.append(path)
 
 
+@dataclass
+class RunModels:
+    """One run's model scope: the shared loader, and the endpoint probe's session and clients built on it."""
+
+    loader: Loader
+    probe_session: Any = None
+    #: ``(service, region, FIPS) -> (client, hosts seen)``, as ``endpoint_probe`` keeps outside a run.
+    probe_clients: dict[tuple[str, str, bool | None], tuple[Any, list[str]]] = field(default_factory=dict)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+_CURRENT: ContextVar[RunModels | None] = ContextVar("aws_core_run_models", default=None)
+
+
 def _new_loader() -> Loader:
     """A loader searching what botocore's own would (``AWS_DATA_PATH`` / ``data_path``), then its defaults."""
     data_path = botocore.session.Session().get_config_variable("data_path")
@@ -51,50 +68,32 @@ def _new_loader() -> Loader:
     return Loader(extra_search_paths=_UniquePaths(extra))
 
 
-def current() -> Loader | None:
-    """The loader shared by the open scope, or ``None`` outside one."""
-    with _LOCK:
-        return _LOADER
+def current() -> RunModels | None:
+    """The run's open scope in this context, or ``None`` outside one."""
+    return _CURRENT.get()
 
 
 def attach(session: botocore.session.Session) -> botocore.session.Session:
     """Give ``session`` the open scope's loader; outside a scope it keeps its own. Returns ``session``."""
-    loader = current()
-    if loader is not None:
-        session.register_component("data_loader", loader)
+    scope = current()
+    if scope is not None:
+        session.register_component("data_loader", scope.loader)
     return session
 
 
-def _release_probe() -> None:
-    from . import endpoint_probe
-
-    endpoint_probe.clear_cache()
-
-
 @contextmanager
-def run_models() -> Iterator[Loader]:
-    """Share one model loader across every session built inside this scope; release it when the scope closes.
+def run_models() -> Iterator[RunModels]:
+    """Open the run's model scope, or join the one already open in this context; close it on the way out.
 
-    Scopes nest: an inner scope shares the outer one's loader, and only the outermost close releases it. The probe's
-    cached clients are dropped on the outermost open (so a client built before the run, on a loader of its own, is not
-    reused) and on the outermost close (so the run's models leave with the run).
+    Only the scope that opened it closes it: a nested call yields the open scope and leaves it open.
     """
-    global _LOADER, _DEPTH
-    with _LOCK:
-        opened = _DEPTH == 0
-        if opened:
-            _LOADER = _new_loader()
-        _DEPTH += 1
-        loader = _LOADER or _new_loader()
-    if opened:
-        _release_probe()
+    scope = _CURRENT.get()
+    if scope is not None:
+        yield scope
+        return
+    scope = RunModels(loader=_new_loader())
+    token = _CURRENT.set(scope)
     try:
-        yield loader
+        yield scope
     finally:
-        with _LOCK:
-            _DEPTH -= 1
-            closed = _DEPTH == 0
-            if closed:
-                _LOADER = None
-        if closed:
-            _release_probe()
+        _CURRENT.reset(token)
