@@ -823,14 +823,15 @@ sessions (`req-aws-collector-concurrency`) bounds the part that grows with `acco
 - **What the run keeps after a batch is submitted.** The refs written (for duplicate detection across batches), the
   deferred edges, each listing's completeness record and the batches it went into, and for each node the anchor and
   per-scope reads the authority claims need. Never the node envelopes or their `configuration`.
-- **Failure.** Each batch is submitted with `on_rejection="return"`. A rejected batch fails the units it carried:
-  their listings record a surface that cites the rejected batch, so core derives `applied: false` and nothing is
-  retired on them, and the run ends `partial`. A rejected anchor batch stops the account, as `-21` does for the base
-  account. The seal is submitted only when every earlier batch of the account committed; otherwise the run records
-  no completeness for that account and claims no edge authority.
-- **One model loader** (moved into this step by George, aws-parallel Q6a, 2026-12-05). Every boto3 session the run makes, one per account in a fan-out run, shares one botocore
-  data loader, so the service models (about 265 MiB for the manifest's 168 services, measured 2026-12-05) are loaded
-  once per run, not once per account.
+- **Failure.** Each batch is submitted with `on_rejection="return"`. When any batch of an account is rejected:
+  - the account's remaining phases are not submitted, and its seal is withheld, so no edge authority is claimed for it;
+  - every listing of the account still records its completeness surface, and each surface cites the account's
+    rejected batch among its `applied_batches`, so core derives `applied: false` for every listing of that account and
+    nothing of the account is retired on this run, including listings whose own batch committed;
+  - the run ends `partial`.
+
+  A rejected anchor batch stops the account, as `-21` does for the base account. "No completeness" in this
+  requirement always means this: surfaces are recorded, and none licenses retirement.
 - **Later.** Each phase is one `ctx.submit_grift_batches` call once core ships it (`req-tap-cares-collector-parallel`):
   the batches within a phase are independent by construction (no two carry the same object, and no ref crosses a
   batch). Until then each is a `ctx.submit_grift` call in order.
@@ -842,7 +843,7 @@ sessions (`req-aws-collector-concurrency`) bounds the part that grows with `acco
 | req-aws-collector-phased-batches-1 | Bounded Batches | Proposed | No batch carries more than `batch_max_envelopes` envelopes. | |
 | req-aws-collector-phased-batches-2 | Same Grid As One Batch | Proposed | For the same account state, a phased run and a one-batch run (`batch_max_envelopes` above the run's size) leave the same nodes, edges, completeness surfaces and edge authority on the grid. | Stubbed transport. |
 | req-aws-collector-phased-batches-3 | Written Envelopes Are Dropped | Proposed | After a batch is submitted the run holds none of its node envelopes. What it keeps grows with the account only by small per-object records: the written refs, the deferred edge envelopes, and each node's anchor and per-scope reads. A test that doubles a large stubbed account's node count, with no added edges between units, raises the run's peak memory by less than one unit's envelopes. | `tracemalloc` peak. Deferred edges are the one part that grows with cross-unit edges; their size is reported in the run's footprint. |
-| req-aws-collector-phased-batches-4 | No Seal On A Failed Phase | Proposed | When any batch of an account is rejected, that account's seal is not submitted, no completeness is stated and no edge authority is claimed for it, and the run ends `partial`. | |
+| req-aws-collector-phased-batches-4 | No Seal On A Failed Phase | Proposed | When any batch of an account is rejected, that account's later phases and seal are not submitted and no edge authority is claimed for it; every listing of the account records a surface citing the rejected batch, so core derives `applied: false` for all of them and candidate derivation retires nothing of the account; the run ends `partial`. | Review round 2 (Codex): one meaning for "no completeness". |
 | req-aws-collector-phased-batches-5 | Deferred Edges Are Deterministic | Proposed | Which edges are deferred is decided from the manifest and fold position alone, and is the same at every thread count. | |
 | req-aws-collector-phased-batches-6 | Models Loaded Once | Proposed | A run with several account sessions loads each botocore service model once; its memory does not grow by a model cache per account. | Q6a. |
 
