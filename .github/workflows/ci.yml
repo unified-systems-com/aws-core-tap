@@ -28,7 +28,7 @@ jobs:
     # 85577c0c is tap v0.6.4, this plugin's requires_tap floor (the run report, tap#1447; 0001_baseline depends on
     # tap v0.6.0's tap_grid 0001_baseline): its plugin-ci runs `makemigrations --check` over the plugin's app labels, so a model change without its
     # migration fails here (unified-systems-com/tap#1284). Renovate does not track this pin: move it on purpose.
-    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@85577c0c3b2414da843ea72e54834b2ba097ef45 # v0.6.4
+    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@273154773517dd53d7d3f43dafee332b38acb4b5 # v0.6.4
     with:
       plugin_slug: aws_core
       # The test database is built by applying every migration, and each generated type adds a live and
