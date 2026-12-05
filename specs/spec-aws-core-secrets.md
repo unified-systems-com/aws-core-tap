@@ -250,6 +250,14 @@ GovCloud organization's **management account**. So fan-out rides the existing
 `aws_static_access_key` kind as an optional block. It is not a third kind, and the base is not an
 assumed role.
 
+**Amended 2026-12-05 (aws-parallel, `req-aws-collector-run-configuration`).** Run settings left the envelope on
+2026-12-02 (`req-aws-core-secret-moved-settings`), so the fan-out settings below are settings of the run
+configuration's `member_fanout` object, not keys of the envelope: `member_role_name`, `exclude_account_ids`,
+`max_member_accounts`, `account_concurrency` and `duration_seconds`. Only the member role's External ID stays in the
+envelope, as `member_external_id` on the `aws_static_access_key` kind, because it is the confused-deputy secret the
+member role's trust demands, as the assumed-role kind's `external_id` is. The rules below apply to those settings
+where they now live; `-1`'s "absent or `enabled: false`" reads as `member_fanout: null`.
+
 The `aws_static_access_key` kind gains one optional key:
 
 - `data.member_fanout` — absent or `{"enabled": false}` means today's single-account run, unchanged.
