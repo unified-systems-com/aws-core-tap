@@ -832,6 +832,14 @@ sessions (`req-aws-collector-concurrency`) bounds the part that grows with `acco
 
   A rejected anchor batch stops the account, as `-21` does for the base account. "No completeness" in this
   requirement always means this: surfaces are recorded, and none licenses retirement.
+- **A run that stops between phases.** A crash, a cancel or the run's deadline can end a run after some batches
+  committed and before the seal. Completeness surfaces and edge authority are recorded only after the seal commits,
+  so such a run has recorded neither: core derives no retirement candidate from it, and a run that did not complete is
+  never the previous run a later one is compared against (`tap_cares/tasks.py` `_previous_run`). The batches that
+  committed stay on the grid as observations of this run, newer than what they replaced and stamped with its job. That
+  is the mixed-age grid the progressive-upload seam warned of, and the trade this requirement makes for bounded memory;
+  the next complete run states completeness over all of it. Core closes the run failed, abandoned or cancelled, never
+  successful (`req-tap-cares-run-cancel` for a cancel).
 - **Later.** Each phase is one `ctx.submit_grift_batches` call once core ships it (`req-tap-cares-collector-parallel`):
   the batches within a phase are independent by construction (no two carry the same object, and no ref crosses a
   batch). Until then each is a `ctx.submit_grift` call in order.
@@ -846,6 +854,7 @@ sessions (`req-aws-collector-concurrency`) bounds the part that grows with `acco
 | req-aws-collector-phased-batches-4 | No Seal On A Failed Phase | Proposed | When any batch of an account is rejected, that account's later phases and seal are not submitted and no edge authority is claimed for it; every listing of the account records a surface citing the rejected batch, so core derives `applied: false` for all of them and candidate derivation retires nothing of the account; the run ends `partial`. | Review round 2 (Codex): one meaning for "no completeness". |
 | req-aws-collector-phased-batches-5 | Deferred Edges Are Deterministic | Proposed | Which edges are deferred is decided from the manifest and fold position alone, and is the same at every thread count. | |
 | req-aws-collector-phased-batches-6 | Models Loaded Once | Proposed | A run with several account sessions loads each botocore service model once; its memory does not grow by a model cache per account. | Q6a. |
+| req-aws-collector-phased-batches-7 | A Stopped Run States Nothing | Proposed | A run stopped after its first batch commits and before its seal records no completeness surface and no edge authority, candidate derivation retires nothing on it, and its job does not end successful. | Review round 3 (Codex). A test kills a stubbed phased run after the first commit. |
 
 ### Edge Identifier Resolution (Future Seam)
 ----

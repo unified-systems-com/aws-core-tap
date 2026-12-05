@@ -261,6 +261,19 @@ everything else is the run configuration's `member_fanout` setting (`req-aws-col
   every member, because one baseline deploys the role everywhere. A run whose configuration sets `member_fanout` on
   an envelope without it is refused before any `AssumeRole`.
 
+**Who can widen a run to the organization.** Moving these settings to the run configuration does not let whoever can
+write a run configuration reach further than the credential's operator allowed. Three things the configuration
+cannot change bound it:
+
+- the envelope, under the operator's file-system control: fan-out runs only when it carries `member_external_id`,
+  so an operator who has not placed one has not opted the credential into fan-out (`-7`);
+- the caller policy: the base principal may assume only `role/<member_role_name>`, by its exact name, inside the
+  organization (`req-aws-collector-fanout-19`), so a configuration naming another role is denied by IAM;
+- the member role's trust: only the collector's principal, only with the External ID (`req-aws-collector-fanout-12`).
+
+What a configuration writer does choose is the scope within that: which members, how many at once, and how long a
+session lasts. Writing a run configuration needs `cares.configure` (`req-tap-cares-runconfig-capabilities`).
+
 **In the run configuration.** `member_fanout` is required, and null means today's single-account run. When it is set:
 
 - `member_role_name` — required. A plain IAM role **name**, matching `^[A-Za-z0-9_+=,.@-]{1,64}$`, the ASCII set IAM
