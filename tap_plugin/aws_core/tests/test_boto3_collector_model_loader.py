@@ -14,8 +14,8 @@ from tap_plugin.aws_core.collectors.boto3_collector.collector import Boto3Collec
 
 _REGION = "us-east-1"
 #: Two calling identities, standing in for two account sessions of one run. Nothing is sent.
-_IDENTITY_A = {"access_key_id": "AKIAEXAMPLEAAAAAAAAA", "secret_access_key": "example-a"}
-_IDENTITY_B = {"access_key_id": "AKIAEXAMPLEBBBBBBBBB", "secret_access_key": "example-b"}
+_IDENTITY_A = {"access_key_id": "AKIA", "secret_access_key": "shh"}
+_IDENTITY_B = {"access_key_id": "AKIAGOV", "secret_access_key": "shh"}
 
 
 @pytest.fixture
