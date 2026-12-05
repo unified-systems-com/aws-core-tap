@@ -818,7 +818,8 @@ sessions (`req-aws-collector-concurrency`) bounds the part that grows with `acco
      run read through. Completeness surfaces are recorded only after the seal commits, each against the batches that
      carry its listing's observations.
 - **Bounded batches.** A batch closes when it reaches `batch_max_envelopes` envelopes, at a unit boundary unless one
-  unit alone is larger, in which case that unit's nodes are sliced and its edges follow the last slice.
+  unit alone is larger. Then the unit's nodes are sliced, and its edges follow in slices of their own after the last
+  node slice, naming the nodes by key. No batch exceeds the bound.
 - **What the run keeps after a batch is submitted.** The refs written (for duplicate detection across batches), the
   deferred edges, each listing's completeness record and the batches it went into, and for each node the anchor and
   per-scope reads the authority claims need. Never the node envelopes or their `configuration`.
@@ -827,6 +828,9 @@ sessions (`req-aws-collector-concurrency`) bounds the part that grows with `acco
   retired on them, and the run ends `partial`. A rejected anchor batch stops the account, as `-21` does for the base
   account. The seal is submitted only when every earlier batch of the account committed; otherwise the run records
   no completeness for that account and claims no edge authority.
+- **One model loader** (moved into this step by George, aws-parallel Q6a, 2026-12-05). Every boto3 session the run makes, one per account in a fan-out run, shares one botocore
+  data loader, so the service models (about 265 MiB for the manifest's 168 services, measured 2026-12-05) are loaded
+  once per run, not once per account.
 - **Later.** Each phase is one `ctx.submit_grift_batches` call once core ships it (`req-tap-cares-collector-parallel`):
   the batches within a phase are independent by construction (no two carry the same object, and no ref crosses a
   batch). Until then each is a `ctx.submit_grift` call in order.
@@ -835,11 +839,12 @@ sessions (`req-aws-collector-concurrency`) bounds the part that grows with `acco
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-collector-phased-batches-1 | Bounded Batches | Proposed | No batch carries more than `batch_max_envelopes` envelopes, except one unit's edges following its last slice. | |
+| req-aws-collector-phased-batches-1 | Bounded Batches | Proposed | No batch carries more than `batch_max_envelopes` envelopes. | |
 | req-aws-collector-phased-batches-2 | Same Grid As One Batch | Proposed | For the same account state, a phased run and a one-batch run (`batch_max_envelopes` above the run's size) leave the same nodes, edges, completeness surfaces and edge authority on the grid. | Stubbed transport. |
-| req-aws-collector-phased-batches-3 | Written Envelopes Are Dropped | Proposed | After a batch is submitted the run holds none of its node envelopes; a test with a large stubbed account bounds the run's peak memory by the largest unit, not the account. | `tracemalloc` peak. |
+| req-aws-collector-phased-batches-3 | Written Envelopes Are Dropped | Proposed | After a batch is submitted the run holds none of its node envelopes. What it keeps grows with the account only by small per-object records: the written refs, the deferred edge envelopes, and each node's anchor and per-scope reads. A test that doubles a large stubbed account's node count, with no added edges between units, raises the run's peak memory by less than one unit's envelopes. | `tracemalloc` peak. Deferred edges are the one part that grows with cross-unit edges; their size is reported in the run's footprint. |
 | req-aws-collector-phased-batches-4 | No Seal On A Failed Phase | Proposed | When any batch of an account is rejected, that account's seal is not submitted, no completeness is stated and no edge authority is claimed for it, and the run ends `partial`. | |
 | req-aws-collector-phased-batches-5 | Deferred Edges Are Deterministic | Proposed | Which edges are deferred is decided from the manifest and fold position alone, and is the same at every thread count. | |
+| req-aws-collector-phased-batches-6 | Models Loaded Once | Proposed | A run with several account sessions loads each botocore service model once; its memory does not grow by a model cache per account. | Q6a. |
 
 ### Edge Identifier Resolution (Future Seam)
 ----
@@ -1560,11 +1565,12 @@ credential envelope. Core's contract is `tap_cares/specs/spec-tap-cares-run-conf
 
   | Setting | Type | Meaning |
   | --- | --- | --- |
-  | `api_share` | number, greater than 0, at most 1 | The share of each lane's seeded rate the run may use (`req-aws-collector-concurrency`). 1 is the whole published rate; a production account shared with live automation states less |
+  | `api_share` | number, greater than 0, at most 1 | The share of each lane's seeded rate the run may use (`req-aws-collector-concurrency`). 1 is the whole published rate. The documented recommendation for a production account is 0.25, leaving the account three quarters of every bucket (George, aws-parallel Q1b, 2026-12-05); no AWS or vendor source names a share, so this is TAP's choice, not AWS's |
   | `fetch_threads` | integer of at least 1 | The run's fetch threads, shared by every lane and every account. 1 is today's serial run |
   | `lane_overrides` | object of lane key to `{rate, burst, in_flight}`, or null | Per-lane changes to the manifest's seeds, for an account whose own automation needs a service left alone; null changes nothing |
   | `batch_max_envelopes` | integer of at least 1 | The most envelopes one GRIFT batch carries; a larger unit is sliced (`req-aws-collector-phased-batches`). It bounds the import's working set |
-  | `member_fanout` | object, or null | Organization fan-out (`req-aws-collector-fanout`); null collects the credential's account alone. When set: `member_role_name`, `exclude_account_ids` (array or null), `max_member_accounts`, `account_concurrency` and `duration_seconds` (900 to 43200, or null) |
+  | `probe_unpublished_limits` | boolean | Whether a lane with no rate AWS publishes may raise its rate above its declared seed until AWS throttles it (`req-aws-collector-concurrency`). false keeps every such lane at its seed times `api_share`; raising it means being throttled on purpose, so it is the account owner's choice |
+  | `member_fanout` | object, or null | Organization fan-out (`req-aws-collector-fanout`); null collects the credential's account alone. When set: `member_role_name`, `exclude_account_ids` (array or null), `max_member_accounts`, `account_concurrency` and `duration_seconds` (900 to 43200, or null); the External ID is the envelope's `member_external_id` (`req-aws-core-secret-member-fanout`) |
 
   Left as code constants, because they are AWS's shape rather than a deployment's: connect and read timeouts and the
   botocore attempt count (`credentials.client_config`). Core owns `import_workers` (`req-tap-cares-collector-parallel`
@@ -2030,17 +2036,26 @@ no code was taken.
   none for a call that sends nothing. A test drives every manifest entry and every custom reader against a stubbed
   transport and fails if any request reaches the wire without passing a lane: Steampipe's limiters missed whole call
   classes for years, and Prowler's retry settings never reached its clients.
-- **Seeded rates are data.** A lane's starting rate and burst come from the manifest's `lanes` table, where AWS
-  publishes them (EC2 per action, Lambda, Organizations, ECS, STS), each row with a `why` citing AWS's page, and
-  otherwise from the table's declared default for the service. The run multiplies every seed by `api_share`.
-- **Adapting.** botocore runs in `standard` retry mode with a small explicit attempt count, so retries happen in one
-  layer (REL05-BP03). A throttle in a lane cuts its rate multiplicatively and records that rate as the lane's ceiling
-  for the rest of the run; a run of successes raises the rate additively, never above the ceiling or the seeded rate
-  times `api_share`. Unlike botocore's adaptive mode, which climbs past the last throttle point, a lane does not probe
-  above it. A lane never spends its burst on a cold start. A lane whose throttled share over a window stays high
-  pauses and settles its remaining listings `throttled`.
-- **Retry budget.** Retries across the run are bounded by a budget, a share of the run's requests. A listing whose
-  retry finds the budget spent is settled `throttled` (`req-aws-collector-outcome-4`), never read as empty.
+- **Seeded rates are data** (George, aws-parallel Q5, 2026-12-05). A lane's starting rate and burst come from the
+  manifest's `lanes` table. Where AWS publishes a rate (EC2 per action, Lambda, Organizations, ECS, STS), the row is
+  AWS's sustained refill rate and bucket size, with a `why` citing AWS's page. Where AWS publishes none, the row is a
+  declared starting rate with a `why` saying it is TAP's. The run multiplies every rate by `api_share`.
+- **The safe-by-default policy** (George, aws-parallel Q1a, 2026-12-05). The run is a guest in an account whose
+  running services share every bucket it draws on, so:
+  1. A lane starts at its seeded rate times `api_share` and never spends the bucket's burst.
+  2. A throttle halves the lane's rate and makes that rate the lane's ceiling for the rest of the run. A run of
+     successes raises the rate additively, never above the ceiling. Unlike botocore's adaptive mode, which climbs back
+     past the last throttle, a lane never probes above it.
+  3. A lane with no published rate stays at its seeded rate times `api_share` unless `probe_unpublished_limits` is
+     true (Q1c); only then may it climb, under rule 2, until AWS throttles it.
+  4. botocore runs in `standard` retry mode with a small explicit attempt count, so retries happen in one layer
+     (Well-Architected REL05-BP03).
+  5. Retries across the run are bounded by a budget of 20% of the run's requests (Q1d, the share Finagle and Envoy use).
+     A listing whose retry finds the budget spent is settled `throttled` (`req-aws-collector-outcome-4`), never read as
+     empty.
+  6. A lane whose throttled share stays high over a window pauses, and its remaining listings are settled `throttled`.
+  7. A run's first calls avoid the top and the half of the hour, when AWS notes customer automation clusters, and the
+     members of a fan-out run start staggered rather than all at once.
 - **Fetch threads never touch the grid.** Fetch runs on threads the collector owns, bounded by `fetch_threads`.
   A thread calls AWS and returns a plain result (items, notices, the listing's outcome and completeness); it never
   calls `ctx`, the ORM or a grid service (core's `req-tap-cares-collector-parallel` rule 14). It may read
@@ -2050,9 +2065,6 @@ no code was taken.
   (`req-aws-collector-manifest-3`).
 - **Scheduling.** Work is queued per lane and taken round-robin across lanes, slow services first, so no one service
   takes every thread while others sit idle (CloudQuery's shuffle, Fix Inventory's slow-first order).
-- **One model loader.** Every boto3 session the run makes, one per account in a fan-out run, shares one botocore
-  data loader, so the service models (about 265 MiB for the manifest's 168 services, measured 2026-12-05) are loaded
-  once per run, not once per account.
 - **Shared module state.** The ECS, ELB and SSM walk memos, the credential-report configuration, the call ledger and
   the endpoint-probe cache are made safe for concurrent callers or moved to the fold.
 - **Footprint.** The run report carries, per lane: calls, throttles, retries, the lowest rate reached and the seconds
@@ -2066,11 +2078,11 @@ no code was taken.
 | req-aws-collector-concurrency-1 | Every Request Is Paced | Proposed | Every HTTP request a run sends passes exactly one lane's token bucket, taken at the send; a test over every manifest entry and custom reader with a stubbed transport fails on any request that bypasses a lane. | Steampipe, Prowler lessons. |
 | req-aws-collector-concurrency-2 | One Client Per Lane | Proposed | A run builds at most one client per lane and reuses it for every call in that lane. | Today a client is built per `client_for` call (`credentials.py:485`). |
 | req-aws-collector-concurrency-3 | Same Result At Every Thread Count | Proposed | For the same account state, a run at `fetch_threads` 1, 2 and 8 produces the same batch, warnings and completeness surfaces; only time and the footprint differ. | Stubbed transport. |
-| req-aws-collector-concurrency-4 | Never Above The Share | Proposed | No lane's sustained rate exceeds its seeded rate times `api_share`, and after a throttle no lane exceeds the rate at which it was throttled for the rest of the run. | Fake clock. |
+| req-aws-collector-concurrency-4 | Never Above The Share | Proposed | No lane's sustained rate exceeds its seeded rate times `api_share` unless `probe_unpublished_limits` is true and AWS publishes no rate for it; no lane spends its burst; after a throttle no lane exceeds half the rate at which it was throttled for the rest of the run. | Fake clock. |
 | req-aws-collector-concurrency-5 | No Grid Work Off The Run Thread | Proposed | No fetch thread calls `ctx`, the ORM or a grid service. | Core's harness check, `req-tap-cares-collector-parallel-9`. |
 | req-aws-collector-concurrency-6 | Throttle Is Never Empty | Proposed | A listing whose retries or retry budget run out under throttling is `throttled` with an incomplete surface, at every thread count. | Extends `req-aws-collector-outcome-4`. |
 | req-aws-collector-concurrency-7 | Footprint Reported | Proposed | The run report states, per lane, calls, throttles, retries, the lowest rate reached and the seconds spent waiting. | |
-| req-aws-collector-concurrency-8 | Models Loaded Once | Proposed | A run with several account sessions loads each botocore service model once; its memory does not grow by a model cache per account. | |
+| req-aws-collector-concurrency-8 | Retry Budget | Proposed | Retries in a run never exceed 20% of its requests; a listing that finds the budget spent is `throttled`. | |
 
 ### GRIFT Batch Assembly
 ----
@@ -2518,7 +2530,10 @@ main when this section was written).
   (2026-10-01). The behaviour it waited for shipped separately as unified-systems-com/tap#1128 (closed 2026-10-28):
   a GRIFT upsert to an existing node is applied in keep-absent mode, so a field the document omits keeps its stored
   value and earns no FLIP entry (`req-grid-import-grift-ordering-8`; `tap_grid/grift/importer.py` passes
-  `absent="keep"` to `replace_node`). The gate is met; `-16`'s test is what proves it for this collector.
+  `absent="keep"` to `replace_node`). Read 2026-12-05 at tap main 1d1d2b91: `importer.py:3282` (nodes) and `:3386` (edges). The core half of the gate is
+  met. The gate itself stays binding in a narrower form: no release writes fan-out batches until `-16`'s test passes
+  against the core release `requires_tap` floors on, proving that a member skipped after a good run keeps its
+  member-sourced fields.
 - **The membership lands before account → footprint containment.**
   `req-aws-core-organization-membership` (step 8, unified-systems-com/aws-core-tap#68) ships before
   `req-aws-core-account-footprint`. Until the membership exists, `AccountFalsifier` can retire an
@@ -2789,9 +2804,9 @@ GovCloud members only, and the paired commercial accounts are a separate organiz
 | req-aws-collector-fanout-2 | Partition-Aware Role ARN | Proposed | The member role ARN is `arn:<run partition>:iam::<member>:role/<member_role_name>`, with the partition from the run's resolved partition; no literal `arn:aws:` appears in the fan-out path. | A GovCloud test captures `arn:aws-us-gov:iam::…` on the wire, as `test_govcloud.py:351-399` does for the single role. |
 | req-aws-collector-fanout-3 | Assert-On-Land Per Member | Proposed | After `AssumeRole`, the member session's `GetCallerIdentity` account equals the member id, or the member is skipped as `MEMBER_ACCOUNT_MISMATCH` and nothing from it is written. | Reuses `account_mismatch_error`. |
 | req-aws-collector-fanout-4 | Member Failure Is Local | Proposed | A denied or failed `AssumeRole`, a member identity mismatch, or a member's rejected batch is recorded as that account's outcome and the run continues. A base-credential, partition or base-identity failure, or a rejected base batch (`-21`), still aborts. | |
-| req-aws-collector-fanout-5 | Per-Account Results | Proposed | Every listed account has exactly one `ACCOUNT_RESULT` entry (id, outcome ∈ `collected\|partial\|skipped`, reason, regions, counts, batch id), and the summary counts each outcome. The batch id is `null` for an account skipped before any batch was submitted, and the rejected batch's id for an account whose batch was rejected. | The per-account run results the epic asks for. |
+| req-aws-collector-fanout-5 | Per-Account Results | Proposed | Every listed account has exactly one `ACCOUNT_RESULT` entry (id, outcome ∈ `collected\|partial\|skipped`, reason, regions, counts, batch ids), and the summary counts each outcome. The batch ids are every batch submitted for the account, in submission order, each with its disposition (committed or rejected); the list is empty for an account skipped before any batch was submitted. | The per-account run results the epic asks for. |
 | req-aws-collector-fanout-6 | Batches Per Account | Proposed | Each account's observations are that account's own phased batches (`req-aws-collector-phased-batches`), submitted with `on_rejection="return"`; no batch carries two accounts' nodes except the cross-account edge phase. A rejected member batch fails only that account, whose later phases and seal are not submitted, and a rejected base batch stops the run (`-21`). The organization tree, including one org-sourced `aws_account` envelope per listed account, is the base account's observation and is in the base batch, which is submitted first; a collected member's batch re-carries its account's merged envelope. | Supersedes `req-aws-collector-grift-batch-1` for fan-out runs. |
-| req-aws-collector-fanout-7 | Surfaces Per Account | Proposed | Completeness surfaces are recorded per account against that account's own batch. A listed member that was not collected records, for each containment edge type declared on its `aws_account` node (observed this run through the base batch's tree envelope), a surface with `scope_authorized: false` and the reason, never omitting one; it records no surface for parents below the account, which this run did not observe. With no submitted batch those surfaces carry `applied_batches: []`; with a rejected batch they cite it, so core derives `applied: false` either way. | Consistent with `req-aws-core-contained-type-triple` (no surface for an unobserved parent). Core counts only `scope_authorized: true` surfaces as in scope (`tap_grid/candidates.py` `_scope_of`), so recording a not-authorized surface and omitting one read the same to withdrawal: core still derives `scope_withdrawn` candidates for the member's previous surfaces, and the falsifier is the backstop (`-9`). The not-authorized surfaces carry the reason on the record. Nothing is armed (unified-systems-com/aws-core-tap#14). |
+| req-aws-collector-fanout-7 | Surfaces Per Account | Proposed | Completeness surfaces are recorded per account, each against the account's batches that carry its listing's observations (`req-aws-collector-phased-batches`). A listed member that was not collected records, for each containment edge type declared on its `aws_account` node (observed this run through the base batch's tree envelope), a surface with `scope_authorized: false` and the reason, never omitting one; it records no surface for parents below the account, which this run did not observe. With no submitted batch those surfaces carry `applied_batches: []`; with a rejected batch they cite the rejected batch, so core derives `applied: false` either way. | Consistent with `req-aws-core-contained-type-triple` (no surface for an unobserved parent). Core counts only `scope_authorized: true` surfaces as in scope (`tap_grid/candidates.py` `_scope_of`), so recording a not-authorized surface and omitting one read the same to withdrawal: core still derives `scope_withdrawn` candidates for the member's previous surfaces, and the falsifier is the backstop (`-9`). The not-authorized surfaces carry the reason on the record. Nothing is armed (unified-systems-com/aws-core-tap#14). |
 | req-aws-collector-fanout-8 | Account Node Merged In A Run | Proposed | For every account both the organization tree and a member collection describe in one run, the member's batch carries one envelope whose fields are the union by source (the org-sourced values from this run's tree plus the account-sourced ones); neither reader's fields are dropped or blanked, and the base batch's earlier tree envelope is superseded by it. | Generalizes `collector.py:635-653`, which keeps the tree node and drops the singleton's fields. |
 | req-aws-collector-fanout-9 | Falsifier Reach Per Account | Proposed | A falsifier resolves the candidate's account credentials through the base-then-member-role path, with assert-on-land; an unreachable account is `UNDETERMINED(scope_unknown)`. | Today every falsifier resolves the one secret (`falsifiers.py:449-485`). |
 | req-aws-collector-fanout-10 | Bounded, Never A Silent Prefix | Proposed | Members are collected concurrently, at most `account_concurrency` at a time, and written in account-id order; a selected member count above `max_member_accounts` refuses the fan-out with `FANOUT_CAP_EXCEEDED` and still collects the base account. | |
