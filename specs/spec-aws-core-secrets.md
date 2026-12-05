@@ -40,7 +40,7 @@ key, never read and never ignored (`req-aws-core-secret-moved-settings`).
 | req-aws-core-secret-aws-static | [AWS Static Access Key Kind](#aws-static-access-key-kind) | Approved for Development | `aws_static_access_key` `data` shape + region scope; relocated from `req-tap-cares-secrets-aws-static` |
 | req-aws-core-secret-aws-assumed-role | [AWS Assumed-Role Kind (cross-account)](#aws-assumed-role-kind-cross-account) | Proposed | `aws_assumed_role` `data` shape; STS AssumeRole + mandatory External ID for cross-account read-only collection; supersedes the deferral in `req-aws-core-secret-aws-static-3` |
 | req-aws-core-secret-moved-settings | [Run Settings Leave The Envelope](#run-settings-leave-the-envelope) | Proposed | Every key that tells a run what to do is a run-configuration setting; an envelope carrying one is refused by name |
-| req-aws-core-secret-member-fanout | [Member Fan-Out Settings](#member-fan-out-settings) | Proposed | Optional `data.member_fanout` block on the static kind: the dedicated member role's name, its required External ID, an exclude list and a cap; consumed by `req-aws-collector-fanout` |
+| req-aws-core-secret-member-fanout | [Member Fan-Out Settings](#member-fan-out-settings) | Proposed | The run configuration's `member_fanout` (role name, exclude list, cap, account concurrency, session duration) and the envelope's `member_external_id`; consumed by `req-aws-collector-fanout` |
 | req-aws-core-secret-selection | [Collection Selection Settings](#collection-selection-settings) | Proposed | `include_types`, `exclude_types` and `accounts_allowed`: which types and which accounts a run collects; run-configuration settings since the collector became configurable (`req-aws-collector-run-configuration`); consumed by `req-aws-collector-selection` |
 | req-aws-core-secret-findings-settings | [Findings Settings](#findings-settings) | Proposed | Run-configuration settings (`req-aws-collector-run-configuration`) that trim what the findings readers collect, each declared every time: `inspector_compliance_findings` (project Inspector rows into compliance_core), `ssm_compliance_findings` (project the SSM patch state into compliance_core, its own switch), `inspector_finding_types` (down-select Inspector's finding types), `findings_max_per_region` and `findings_read_budget_seconds` (limit the findings reads); consumed by `req-aws-landing-zone-inspector`, `req-aws-landing-zone-findings-3` and `req-aws-core-ssm-compliance` |
 | req-aws-core-secret-credential-report | [Credential Report Setting](#credential-report-setting) | Proposed | `generate_credential_report`, a run-configuration setting declared every time (`req-aws-collector-run-configuration`): when true the run calls `iam:GenerateCredentialReport` before reading the report, the one state-changing call aws_core makes; consumed by `req-aws-core-iam-credentials` |
@@ -250,37 +250,55 @@ GovCloud organization's **management account**. So fan-out rides the existing
 `aws_static_access_key` kind as an optional block. It is not a third kind, and the base is not an
 assumed role.
 
-The `aws_static_access_key` kind gains one optional key:
+Amended 2026-12-05 (aws-parallel, PR# 333 - aws-core-tap). Run settings left the envelope on 2026-12-02
+(`req-aws-core-secret-moved-settings`), and the fan-out settings follow them. The envelope carries one fan-out key;
+everything else is the run configuration's `member_fanout` setting (`req-aws-collector-run-configuration`).
 
-- `data.member_fanout` — absent or `{"enabled": false}` means today's single-account run, unchanged.
-  When `enabled` is true:
-  - `member_role_name` — required. A plain IAM role **name**, matching `^[A-Za-z0-9_+=,.@-]{1,64}$`, the ASCII set IAM documents
-    for role names. The committed CloudFormation template uses `^[\w+=,.@-]{1,64}$`
-    (`cross-account-role.yaml:70`); `\w` matches non-ASCII letters in Python's regex engine, which
-    the repository's JSON Schema validation uses, so the template, the secret schema and the tests
-    all move to the explicit ASCII class, never an ARN and never a path. The member role is deployed at the
-    root path `/`, so the ARN the collector builds, `…:role/<member_role_name>`, is the role's real
-    ARN. A role under a non-root path is not supported here. Supporting one needs a separate
-    `member_role_path` field and template parameter, and is Future. The
-    collector builds the ARN from the run's resolved partition and each member's id, so a secret
-    cannot carry a wrong-partition ARN. It names the dedicated read-only member role
-    (`req-aws-collector-fanout`, ruling 2026-10-01). No default: the roles a member has by default
-    (`OrganizationAccountAccessRole`, `AWSControlTowerExecution`) are administrator roles, and the
-    collector never assumes one silently.
-  - `external_id` — required (ruling 2026-10-01). The member role trusts only the collector's
-    management-account principal and only with this External ID, consistent with the assumed-role
-    kind (`req-aws-core-secret-aws-assumed-role-2`), even though base and members share one
-    organization. One value serves every member, because one baseline deploys the role everywhere.
-  - `exclude_account_ids` — optional list of 12-digit ids never assumed into (for example a
-    break-glass account). Each one is reported as `skipped: excluded`. This is a scope control,
-    not a security boundary: the base credential's AssumeRole grant (`req-aws-collector-fanout-19`)
-    still names every account. An account that must be unreachable is kept out of the member-role
-    deployment (the baseline does not create the role there), and where the operator wants a
-    belt-and-braces guard the caller policy adds an explicit `Deny sts:AssumeRole` on each excluded
-    account's member-role ARN; the handoff template generates that deny from this list.
-  - `max_member_accounts` — required integer ≥ 1. A larger organization refuses fan-out; it never
-    collects a silent prefix.
-  - `role_session_name` / `duration_seconds` — optional, the same semantics as the assumed-role kind.
+**In the envelope.** The `aws_static_access_key` kind gains one optional key:
+
+- `data.member_external_id` — the External ID every member role's trust demands (ruling 2026-10-01). It stays in the
+  envelope because it is the confused-deputy secret, as the assumed-role kind's `external_id` is. One value serves
+  every member, because one baseline deploys the role everywhere. A run whose configuration sets `member_fanout` on
+  an envelope without it is refused before any `AssumeRole`.
+
+**Who can widen a run to the organization.** Moving these settings to the run configuration does not let whoever can
+write a run configuration reach further than the credential's operator allowed. Three things the configuration
+cannot change bound it:
+
+- the envelope, under the operator's file-system control: fan-out runs only when it carries `member_external_id`,
+  so an operator who has not placed one has not opted the credential into fan-out (`-7`);
+- the caller policy: the base principal may assume only `role/<member_role_name>`, by its exact name, inside the
+  organization (`req-aws-collector-fanout-19`), so a configuration naming another role is denied by IAM;
+- the member role's trust: only the collector's principal, only with the External ID (`req-aws-collector-fanout-12`).
+
+What a configuration writer does choose is the scope within that: which members, how many at once, and how long a
+session lasts. Writing a run configuration needs `cares.configure` (`req-tap-cares-runconfig-capabilities`).
+
+**In the run configuration.** `member_fanout` is required, and null means today's single-account run. When it is set:
+
+- `member_role_name` — required. A plain IAM role **name**, matching `^[A-Za-z0-9_+=,.@-]{1,64}$`, the ASCII set IAM
+  documents for role names. The committed CloudFormation template uses `^[\w+=,.@-]{1,64}$`
+  (`cross-account-role.yaml:70`); `\w` matches non-ASCII letters in Python's regex engine, which the repository's
+  JSON Schema validation uses, so the template, the schema and the tests all move to the explicit ASCII class, never
+  an ARN and never a path. The member role is deployed at the root path `/`, so the ARN the collector builds,
+  `…:role/<member_role_name>`, is the role's real ARN. A role under a non-root path is not supported here; supporting
+  one needs a separate `member_role_path` field and template parameter, and is Future. The collector builds the ARN
+  from the run's resolved partition and each member's id, so a configuration cannot carry a wrong-partition ARN. It
+  names the dedicated read-only member role (`req-aws-collector-fanout`, ruling 2026-10-01). No default: the roles a
+  member has by default (`OrganizationAccountAccessRole`, `AWSControlTowerExecution`) are administrator roles, and
+  the collector never assumes one silently.
+- `exclude_account_ids` — a non-empty array of 12-digit ids never assumed into (for example a break-glass account),
+  or null. Each one is reported as `skipped: excluded`. This is a scope control, not a security boundary: the base
+  credential's AssumeRole grant (`req-aws-collector-fanout-19`) still names every account. An account that must be
+  unreachable is kept out of the member-role deployment, and where the operator wants a belt-and-braces guard the
+  caller policy adds an explicit `Deny sts:AssumeRole` on each excluded account's member-role ARN; the handoff
+  template generates that deny from this list.
+- `max_member_accounts` — required integer ≥ 1. A larger organization refuses fan-out; it never collects a silent
+  prefix.
+- `account_concurrency` — required integer ≥ 1: the most member accounts collected at once
+  (`req-aws-collector-fanout`, Bounds and concurrency).
+- `duration_seconds` — 900 to 43200, or null for AWS's one hour, as `access.duration_seconds` is. Every member
+  session is named for its run, as every AssumeRole is.
 
 The base keys' own `expected_account_id` (`req-aws-core-secret-aws-static-5`) still asserts the
 **management** account. Each member is asserted against its own id by the collector
@@ -326,13 +344,13 @@ criteria, with their secret and template inputs defined. The candidates are:
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-core-secret-member-fanout-1 | Optional, Additive | Proposed | A static-key secret without `member_fanout`, or with `enabled: false`, validates and runs exactly as before. | |
+| req-aws-core-secret-member-fanout-1 | Optional, Additive | Proposed | A configuration whose `member_fanout` is null runs exactly as a single-account run, and an envelope without `member_external_id` validates as before. | Amended 2026-12-05: the settings moved to the run configuration. |
 | req-aws-core-secret-member-fanout-2 | Role Name, Never ARN | Proposed | `member_role_name` validates against `^[A-Za-z0-9_+=,.@-]{1,64}$` (ASCII only; never `\w`): a plain role name, so a value containing `/` (a path) or an ARN is refused at validation; every handoff variant deploys the member role at path `/` and validates its role-name input with the same pattern; a test feeds a non-ASCII letter (for example `é`) and asserts the secret schema, every template pattern and the collector all refuse it. | The partition comes from the run, never from the secret. |
-| req-aws-core-secret-member-fanout-3 | No Default Role | Proposed | `enabled: true` without `member_role_name` fails validation; the collector never falls back to `OrganizationAccountAccessRole` or `AWSControlTowerExecution`. | Both are administrator roles. |
-| req-aws-core-secret-member-fanout-4 | Cap Required | Proposed | `enabled: true` without an integer `max_member_accounts` ≥ 1 fails validation. | `req-aws-collector-fanout-10`. |
+| req-aws-core-secret-member-fanout-3 | No Default Role | Proposed | A `member_fanout` without `member_role_name` fails validation; the collector never falls back to `OrganizationAccountAccessRole` or `AWSControlTowerExecution`. | Both are administrator roles. |
+| req-aws-core-secret-member-fanout-4 | Cap Required | Proposed | A `member_fanout` without an integer `max_member_accounts` ≥ 1, or without an integer `account_concurrency` ≥ 1, fails validation. | `req-aws-collector-fanout-10`. |
 | req-aws-core-secret-member-fanout-5 | Partition-Neutral Member Artifact | Proposed | The member-role handoff artifact uses the deploying partition (`${AWS::Partition}` / `data.aws_partition`) for every ARN, deploys in `aws-us-gov` without edits, and attaches only the repo-owned `member-read-policy.json`, never an AWS-managed policy. | `req-aws-collector-fanout-13`, `-17`; the same templates unified-systems-com/aws-core-tap#51 names. |
-| req-aws-core-secret-member-fanout-6 | Redacted | Proposed | `external_id` is never logged, matching the assumed-role kind. | |
-| req-aws-core-secret-member-fanout-7 | External ID Required | Proposed | `enabled: true` without a non-empty `external_id` fails validation, and the collector never calls `AssumeRole` into a member without it. | Ruling 2026-10-01; mirrors `req-aws-core-secret-aws-assumed-role-2`. |
+| req-aws-core-secret-member-fanout-6 | Redacted | Proposed | `member_external_id` is never logged, matching the assumed-role kind. | |
+| req-aws-core-secret-member-fanout-7 | External ID Required | Proposed | A run whose configuration sets `member_fanout` on an envelope without a non-empty `member_external_id` is refused before any `AssumeRole`, and the collector never calls `AssumeRole` into a member without it. | Ruling 2026-10-01; mirrors `req-aws-core-secret-aws-assumed-role-2`. |
 
 ## Findings Settings
 ----
