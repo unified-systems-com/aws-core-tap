@@ -407,7 +407,7 @@ def _v0_bundle() -> dict[str, Any]:
                 "batch_node": {"source": "tap_plugin.aws_core.grift.run-configuration", "name": "aws_core run configurations v0"},
                 "nodes": [
                     {
-                        "entity": {**entity, "dimensions": {"tap_cares": "run_configuration"}},
+                        "entity": {**entity, "dimensions": {}},
                         "node": {
                             "name": entity["name"],
                             "configurability": "not_configurable",
