@@ -65,7 +65,8 @@ def request_host(
     return seen[0] if seen else None
 
 
-#: One unsigned client per (service, region, FIPS) for the life of the process. Building a client loads the service's
+#: One unsigned client per (service, region, FIPS), kept until the run's model scope closes
+#: (``model_loader.run_models``), or for the life of the process outside one. Building a client loads the service's
 #: model and is the cost (about 100 ms); building the request for another operation of the same client is not. A
 #: collection that probes hundreds of entries would otherwise spend a minute here.
 _CLIENTS: dict[tuple[str, str, bool | None], tuple[Any, list[str]]] = {}
@@ -98,6 +99,7 @@ def _build_client(key: tuple[str, str, bool | None]) -> tuple[Any, list[str]]:
     import boto3
     from botocore import UNSIGNED
     from botocore.awsrequest import AWSResponse
+
     from .credentials import client_config
 
     service, region, use_fips = key
@@ -110,7 +112,13 @@ def _build_client(key: tuple[str, str, bool | None]) -> tuple[Any, list[str]]:
         return AWSResponse(request.url, 200, {}, _Raw(b"{}"))
 
     if _SESSION is None:
-        _SESSION = boto3.session.Session()
+        import botocore.session
+
+        from . import model_loader
+
+        # Inside a run, the run's one model loader (req-aws-collector-phased-batches-6): the probe builds a client for
+        # nearly every service the manifest names, and with a loader of its own it held a second copy of every model.
+        _SESSION = boto3.session.Session(botocore_session=model_loader.attach(botocore.session.Session()))
     # The package's one client configuration; nothing is sent, so its timeouts and retries never apply. Unsigned: the
     # request is only built, so no credential of any kind is needed or read.
     config = client_config(signature_version=UNSIGNED, **({} if use_fips is None else {"use_fips_endpoint": use_fips}))
