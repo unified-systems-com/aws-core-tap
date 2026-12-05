@@ -59,7 +59,7 @@ from tap_cares.exceptions import (
 )
 from tap_cares.run_report import Scope
 
-from . import compliance, iam_credentials, ssm_compliance, ssm_patch
+from . import compliance, iam_credentials, model_loader, ssm_compliance, ssm_patch
 from .authority import (
     COMPLETE,
     anchor_reads,
@@ -583,6 +583,12 @@ class Boto3Collector(CollectorBase):
         return self._ctx.submit_grift(document, **kwargs)
 
     def run(self, ctx: CollectionContext) -> None:
+        # Every session this run builds, the endpoint probe's included, shares one botocore model loader, released
+        # when the run ends (req-aws-collector-phased-batches-6).
+        with model_loader.run_models():
+            self._run(ctx)
+
+    def _run(self, ctx: CollectionContext) -> None:
         #: Core's run context (req-tap-cares-run-report): every report this run makes goes through it.
         self._ctx = ctx
         self._ctx.report.info(_SITE_RUN_STARTED, "RUN_STARTED", "AWS Core collection started.")

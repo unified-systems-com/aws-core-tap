@@ -65,21 +65,42 @@ def request_host(
     return seen[0] if seen else None
 
 
-#: One unsigned client per (service, region, FIPS) for the life of the process. Building a client loads the service's
-#: model and is the cost (about 100 ms); building the request for another operation of the same client is not. A
-#: collection that probes hundreds of entries would otherwise spend a minute here.
+#: One unsigned client per (service, region, FIPS), outside a run for the life of the process. Inside a run the clients
+#: and their session live on the run's model scope instead (``model_loader.RunModels``) and leave with it. Building a
+#: client loads the service's model and is the cost (about 100 ms); building the request for another operation of the
+#: same client is not. A collection that probes hundreds of entries would otherwise spend a minute here.
 _CLIENTS: dict[tuple[str, str, bool | None], tuple[Any, list[str]]] = {}
 
-#: The one session every probe client is built from. A session owns the loader that holds each service's parsed model,
-#: so a session per client kept a private copy of the model in every client: about 8 MB each, 140 clients for one
-#: collection in one partition, all of it held for the life of the process. Built from one session, a service's model is
-#: loaded once and every client of that service shares it.
+#: The one session every probe client outside a run is built from. A session owns the loader that holds each service's
+#: parsed model, so a session per client kept a private copy of the model in every client: about 8 MB each, 140 clients
+#: for one collection in one partition. Built from one session, a service's model is loaded once and every client of
+#: that service shares it. Inside a run, the probe's session uses the run's one loader
+#: (req-aws-collector-phased-batches-6), so the run's sessions and the probe share each model too.
 _SESSION: Any = None
 _LOCK = threading.Lock()
 
 
+class _ProcessCache:
+    """The cache outside any run: the module's own session and clients, under the module lock."""
+
+    lock = _LOCK
+
+    @property
+    def probe_session(self) -> Any:
+        return _SESSION
+
+    @probe_session.setter
+    def probe_session(self, session: Any) -> None:
+        global _SESSION
+        _SESSION = session
+
+    @property
+    def probe_clients(self) -> dict[tuple[str, str, bool | None], tuple[Any, list[str]]]:
+        return _CLIENTS
+
+
 def clear_cache() -> None:
-    """Forget the clients and their session (tests that watch client construction)."""
+    """Forget the clients and their session outside a run (tests that watch client construction)."""
     global _SESSION
     with _LOCK:
         _CLIENTS.clear()
@@ -87,17 +108,24 @@ def clear_cache() -> None:
 
 
 def _client(service: str, region: str, use_fips: bool | None) -> tuple[Any, list[str]]:
+    from . import model_loader
+
     key = (service, region, use_fips)
-    with _LOCK:
-        return _CLIENTS[key] if key in _CLIENTS else _build_client(key)
+    cache: Any = model_loader.current() or _ProcessCache()
+    with cache.lock:
+        if key not in cache.probe_clients:
+            cache.probe_clients[key] = _build_client(key, cache)
+        return cache.probe_clients[key]
 
 
-def _build_client(key: tuple[str, str, bool | None]) -> tuple[Any, list[str]]:
-    """Build and keep the probe client for ``key``; the caller holds ``_LOCK``."""
-    global _SESSION
+def _build_client(key: tuple[str, str, bool | None], cache: Any) -> tuple[Any, list[str]]:
+    """Build the probe client for ``key`` on ``cache``'s session; the caller holds ``cache.lock``."""
     import boto3
+    import botocore.session
     from botocore import UNSIGNED
     from botocore.awsrequest import AWSResponse
+
+    from . import model_loader
     from .credentials import client_config
 
     service, region, use_fips = key
@@ -109,15 +137,14 @@ def _build_client(key: tuple[str, str, bool | None]) -> tuple[Any, list[str]]:
             seen.append(host)
         return AWSResponse(request.url, 200, {}, _Raw(b"{}"))
 
-    if _SESSION is None:
-        _SESSION = boto3.session.Session()
+    if cache.probe_session is None:
+        cache.probe_session = boto3.session.Session(botocore_session=model_loader.attach(botocore.session.Session()))
     # The package's one client configuration; nothing is sent, so its timeouts and retries never apply. Unsigned: the
     # request is only built, so no credential of any kind is needed or read.
     config = client_config(signature_version=UNSIGNED, **({} if use_fips is None else {"use_fips_endpoint": use_fips}))
-    client = _SESSION.client(service, region_name=region, config=config)
+    client = cache.probe_session.client(service, region_name=region, config=config)
     client.meta.events.register("before-send", stop)
-    _CLIENTS[key] = (client, seen)
-    return _CLIENTS[key]
+    return client, seen
 
 
 class EndpointProbe:

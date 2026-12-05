@@ -46,6 +46,7 @@ from tap_cares.exceptions import SecretValidationError
 from tap_cares.secrets import SecretRef, require_secret_kind, resolve_secret
 from tap_cares.secrets.models import Secret
 
+from . import model_loader
 from .partition import (
     SUPPORTED_PARTITIONS,
     home_region,
@@ -398,7 +399,8 @@ def _botocore_session(use_fips_endpoint: bool | None) -> botocore.session.Sessio
     # (``session.client("s3")``) has the timeouts and retry posture too. A client built with an
     # explicit ``config=`` merges over it.
     session.set_default_client_config(client_config())
-    return session
+    # Inside a run, every session shares the run's one model loader (req-aws-collector-phased-batches-6).
+    return model_loader.attach(session)
 
 
 def build_session(creds: Mapping[str, Any]) -> boto3.session.Session:
