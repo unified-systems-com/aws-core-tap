@@ -3,6 +3,7 @@ the number of sessions the run builds, the endpoint probe's included, and nothin
 
 from __future__ import annotations
 
+import contextvars
 import gc
 import threading
 import weakref
@@ -123,6 +124,28 @@ class TestModelsLoadedOnce:
         assert seen["first"] is not seen["second"]
         assert seen["second_after"] is not None and seen["second_after"].loader is seen["second"]
         assert seen["second_clients"] == 1
+
+    @pytest.mark.spec("req-aws-collector-phased-batches-6")
+    def test_threads_in_one_run_building_the_same_client_at_once_parse_it_once(self, parsed):
+        """Review of PR 335 round 2 (Codex): botocore's loader cache is not atomic, so two first loads of one service on
+        two threads would both parse it. Workers run in a copy of the run's context, as the module says they must."""
+        start = threading.Barrier(4)
+
+        def build(identity):
+            start.wait()
+            cred.build_session(identity).client("ec2", region_name=_REGION)
+
+        with model_loader.run_models():
+            threads = [
+                threading.Thread(target=contextvars.copy_context().run, args=(build, identity))
+                for identity in (_IDENTITY_A, _IDENTITY_B, _IDENTITY_A, _IDENTITY_B)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        assert _ec2(parsed, "service-2") == 1
+        assert _ec2(parsed, "endpoint-rule-set-1") == 1
 
     @pytest.mark.spec("req-aws-collector-phased-batches-6")
     def test_sessions_sharing_the_loader_do_not_grow_its_search_paths(self):

@@ -47,6 +47,32 @@ class _UniquePaths(list[str]):
             self.append(path)
 
 
+class _SharedLoader(Loader):
+    """A loader that parses each document once even when two threads ask for it first at the same time.
+
+    botocore's ``instance_cache`` checks, loads and stores without a lock, so two concurrent first requests for one
+    service would each parse it. A cache hit takes the lock only briefly; the run's fetch threads
+    (aws-core-tap#332) are what makes this matter. Re-entrant, because ``load_service_model`` loads through
+    ``load_data_with_path``.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._load_lock = threading.RLock()
+
+    def load_service_model(self, *args: Any, **kwargs: Any) -> Any:
+        with self._load_lock:
+            return super().load_service_model(*args, **kwargs)
+
+    def load_data_with_path(self, *args: Any, **kwargs: Any) -> Any:
+        with self._load_lock:
+            return super().load_data_with_path(*args, **kwargs)
+
+    def load_data(self, *args: Any, **kwargs: Any) -> Any:
+        with self._load_lock:
+            return super().load_data(*args, **kwargs)
+
+
 @dataclass
 class RunModels:
     """One run's model scope: the shared loader, and the endpoint probe's session and clients built on it."""
@@ -65,7 +91,7 @@ def _new_loader() -> Loader:
     """A loader searching what botocore's own would (``AWS_DATA_PATH`` / ``data_path``), then its defaults."""
     data_path = botocore.session.Session().get_config_variable("data_path")
     extra = [os.path.expanduser(os.path.expandvars(p)) for p in data_path.split(os.pathsep)] if data_path else []
-    return Loader(extra_search_paths=_UniquePaths(extra))
+    return _SharedLoader(extra_search_paths=_UniquePaths(extra))
 
 
 def current() -> RunModels | None:
