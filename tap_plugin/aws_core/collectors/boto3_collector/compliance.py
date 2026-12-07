@@ -35,9 +35,10 @@ OPTION = "inspector_compliance_findings"
 SOURCE = "aws_inspector"
 #: compliance_core's slug, and the first release that carries everything below as written (fix_state 0.8.8,
 #: dimension declarations 0.8.12, one CARRIES_COMPLIANCE_FINDING per pair 0.8.13), raised to 0.9.0, its TAP 0.6.0
-#: reset release and the first that installs beside a 0.6.0 core. Kept equal to the manifest's depends_on floor.
+#: reset release and the first that installs beside a 0.6.0 core, then to 0.9.3, its v0.7.1-floor release
+#: (compliance-core-tap PR 125, tap#1760). Kept equal to the manifest's depends_on floor.
 PLUGIN = "compliance_core"
-MIN_VERSION = "0.9.0"
+MIN_VERSION = "0.9.3"
 
 FINDING = "compliance_core__compliance_finding"
 VULNERABILITY = "compliance_core__compliance_vulnerability"
@@ -101,7 +102,7 @@ def readiness() -> str | None:
     except InvalidVersion:
         return f"{PLUGIN} {version} is not a version the {MIN_VERSION} floor can be compared with"
     if too_old:
-        return f"{PLUGIN} {version} is older than {MIN_VERSION}, the first release with every type and edge written"
+        return f"{PLUGIN} {version} is older than {MIN_VERSION}, the floor this plugin declares for it"
     for entity_type, fields in NEEDED_FIELDS.items():
         try:
             model = get_model_class(entity_type)
