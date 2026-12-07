@@ -25,11 +25,13 @@ dynamic = ["version"]
 # older release installs beside a 0.6.0 core.
 # <0.14: 0.13.0 (computing-core-tap PR 119) keys program by its runner (runs_on); aws_core writes no program,
 # so it installs beside 0.13 unchanged.
+# 0.13.1: computing_core's v0.7.1-floor release (computing-core-tap PR 126, tap#1760), the floor this plugin's own
+# v0.7.1-floor release follows.
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
     "boto3==1.44.15",
     "botocore==1.44.15",
-    "computing-core-tap>=0.12.0,<0.14",
+    "computing-core-tap>=0.13.1,<0.14",
 ]
 
 [project.entry-points."tap.plugins"]

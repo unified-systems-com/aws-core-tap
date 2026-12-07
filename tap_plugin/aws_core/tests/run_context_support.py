@@ -14,7 +14,10 @@ from tap_cares.run_context import CollectionContext
 
 def with_context(collector: Any) -> Any:
     """Bind a fresh run context to `collector._ctx`, as `run` does, and return the collector."""
-    collector._ctx = CollectionContext(collector.config, collector_class=type(collector), registry_key="aws_core:boto3")
+    # A bare test context: no CollectionJob behind it, so run=None (tap PR 1737, aws-core-tap#336).
+    collector._ctx = CollectionContext(
+        collector.config, collector_class=type(collector), registry_key="aws_core:boto3", run=None
+    )
     return collector
 
 
