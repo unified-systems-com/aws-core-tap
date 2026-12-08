@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.10.5](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.4...v0.10.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* compliance_core's readiness floor follows the manifest to 0.9.3 (tap[#1760](https://github.com/unified-systems-com/aws-core-tap/issues/1760)) ([866a824](https://github.com/unified-systems-com/aws-core-tap/commit/866a8249323e9a70e1c7d13697e46ee721229f95))
+* keep each run's model scope its own, probe clients included ([e5be38a](https://github.com/unified-systems-com/aws-core-tap/commit/e5be38a0ed6a7ff471c91d855c1d2f938ce8ac64))
+* one botocore model loader per run, the endpoint probe's included ([5eb0df7](https://github.com/unified-systems-com/aws-core-tap/commit/5eb0df7f827e8c94380ef475db576d6301871549))
+* one botocore model loader per run, the endpoint probe's included ([a3a3639](https://github.com/unified-systems-com/aws-core-tap/commit/a3a36393d767d37ecb6f13e9da2121ef4e7e5e77))
+* raise the tap floor to v0.7.1 and computing-core to v0.13.1 (tap[#1760](https://github.com/unified-systems-com/aws-core-tap/issues/1760)) ([3506dca](https://github.com/unified-systems-com/aws-core-tap/commit/3506dca92b44ccb877214494573b075d0a5696a3))
+* raise the tap floor to v0.7.1 and computing-core to v0.13.1 (tap[#1760](https://github.com/unified-systems-com/aws-core-tap/issues/1760)) ([c144be9](https://github.com/unified-systems-com/aws-core-tap/commit/c144be9f7cf1063d76f683aa87f5b8669103b520))
+* the shared loader parses a model once under concurrent first loads ([abb727c](https://github.com/unified-systems-com/aws-core-tap/commit/abb727c3dde36075465b960b522b9203afeb4bb3))
+
+
+### Documentation
+
+* **spec:** a run stopped between phases, and who can widen a run (review round 3) ([5a7a500](https://github.com/unified-systems-com/aws-core-tap/commit/5a7a500d54f1e5fe666046367eb8dc2fcbf998ad))
+* **spec:** one meaning for a rejected phase's completeness (review round 2) ([2b4570e](https://github.com/unified-systems-com/aws-core-tap/commit/2b4570e535dbeac89b2bc20959cabb91280c187b))
+* **spec:** phased batches, paced concurrent collection and concurrent fan-out ([49d2ca6](https://github.com/unified-systems-com/aws-core-tap/commit/49d2ca6583542efa61825122d93947964befc4a9))
+* **spec:** phased batches, paced concurrent collection and concurrent fan-out ([9760250](https://github.com/unified-systems-com/aws-core-tap/commit/9760250d1f9902d7dcd8d0b91160794e745131fa))
+* **spec:** rulings Q1, Q5, Q6 and the first review round ([5f72d5d](https://github.com/unified-systems-com/aws-core-tap/commit/5f72d5d358bb26dd7c02a2263ab6c12ac82a7799))
+
 ## [0.10.4](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.3...v0.10.4) (2026-12-03)
 
 
