@@ -85,7 +85,8 @@ def _run(include):
     )
     collector = Boto3Collector(config)
     # The run context core hands the collector (req-tap-cares-run-report); everything the run reports lands on it.
-    ctx = CollectionContext(config, collector_class=Boto3Collector, registry_key="aws_core:boto3")
+    # No CollectionJob backs this live trial, so run=None (tap PR 1737, aws-core-tap#336).
+    ctx = CollectionContext(config, collector_class=Boto3Collector, registry_key="aws_core:boto3", run=None)
     failed = None
     try:
         # What the collector task does (tap_cares/tasks.py): run as the built-in collector actor.

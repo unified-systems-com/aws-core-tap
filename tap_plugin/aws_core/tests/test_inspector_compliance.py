@@ -248,7 +248,7 @@ def test_readiness_names_a_missing_or_old_plugin(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(compliance, "_plugin_version", lambda: False)
     assert "not installed" in compliance.readiness()
     monkeypatch.setattr(compliance, "_plugin_version", lambda: "0.8.7")
-    assert "older than 0.9.0" in compliance.readiness()
+    assert "older than 0.9.3" in compliance.readiness()
     monkeypatch.setattr(compliance, "_plugin_version", lambda: None)
     assert "names no version" in compliance.readiness()
 
