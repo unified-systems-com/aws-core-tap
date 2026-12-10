@@ -178,6 +178,20 @@ class TestRules:
         assert (definition["sources"], definition["targets"]) == ([INSTANCE_TYPE], [HOST_TYPE])
         assert definition["identity"] == {"discriminators": []} and "property_schema" not in definition
 
+    @SPEC[6]
+    def test_only_the_describe_instances_read_writes_an_instance(self) -> None:
+        """Every instance the claims are made at was read by DescribeInstances in the run's own account and region:
+        no other manifest entry yields the type, and no custom reader may write it (a reader writes only the types its
+        ``reader_sensitivity.json`` rows name). PR 341 review, round 1."""
+        import json
+        from pathlib import Path
+
+        here = Path(ec2_hosts.__file__).parent
+        entries = json.loads((here / "aws_resource_manifest.json").read_text())["entries"]
+        assert [e["source"] for e in entries if e["entity_type"] == INSTANCE_TYPE] == [{"aws_op": "DescribeInstances"}]
+        rows = json.loads((here / "reader_sensitivity.json").read_text())["rows"]
+        assert [r["reader"] for r in rows if r["entity_type"] == INSTANCE_TYPE] == []
+
 
 # --- the whole run, imported through core ----------------------------------------------------------------------------
 
@@ -368,6 +382,21 @@ class TestImportedThroughCore:
         _run_and_apply()
         assert len(_represents(NEW)) == 1 and _all_represents() == 1
         assert _host_id(NEW) == host.entity_id, "the second collection found the host, it did not make another"
+
+    @SPEC[1]
+    @SPEC[2]
+    def test_a_retired_host_is_not_held_and_the_next_run_makes_it_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A tombstoned host is not live, so the lookup does not count it and the run stages a new one rather than an
+        edge to a dead endpoint (PR 341 review, round 1)."""
+        from tap_grid.services import delete_node
+
+        _aws(monkeypatch, _described(NEW))
+        _run_and_apply()
+        retired = _host_id(NEW)
+        assert delete_node(retired, reason="operator").success
+        assert ec2_hosts.hosts_held_on_grid([NEW]) == set()
+        _run_and_apply()
+        assert _host_id(NEW) != retired and len(_represents(NEW)) == 1
 
     @SPEC[2]
     def test_a_host_another_writer_made_keeps_what_it_wrote(self, monkeypatch: pytest.MonkeyPatch) -> None:
