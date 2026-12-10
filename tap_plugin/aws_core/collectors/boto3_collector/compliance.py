@@ -10,6 +10,7 @@ turning it on later back-fills) and writes one more GRIFT batch of compliance_co
     compliance_finding (source aws_inspector, source_key = the finding ARN)
       -CONCERNS_COMPLIANCE_VULNERABILITY {fixed_versions, fix_state}-> compliance_vulnerability (vuln_id)
     <carrier> -CARRIES_COMPLIANCE_FINDING-> compliance_finding
+    compliance_finding -FOUND_ON_COMPLIANCE_TARGET-> computing_core host (aws-ec2, instance id), EC2 rows only  (atc2 Q7, option a)
 
 compliance_core is an OPTIONAL ``depends_on`` of aws_core. Its types and edges are written by slug and read through
 the entity and edge registries; nothing in this module imports compliance_core code, and aws_core's pyproject does not
@@ -25,6 +26,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from .ec2_hosts import INSTANCE_TYPE as EC2_INSTANCE_TYPE
+from .ec2_hosts import host_ref as ec2_host_ref
+from .ec2_hosts import well_formed_instance_id
 from .edges import edge_envelope
 from .identity import composite_natural_key, node_ref
 from .inspector import concerned_resource
@@ -36,14 +40,20 @@ SOURCE = "aws_inspector"
 #: compliance_core's slug, and the first release that carries everything below as written (fix_state 0.8.8,
 #: dimension declarations 0.8.12, one CARRIES_COMPLIANCE_FINDING per pair 0.8.13), raised to 0.9.0, its TAP 0.6.0
 #: reset release and the first that installs beside a 0.6.0 core, then to 0.9.3, its v0.7.1-floor release
-#: (compliance-core-tap PR 125, tap#1760). Kept equal to the manifest's depends_on floor.
+#: (compliance-core-tap PR 125, tap#1760), then to 0.9.4, the first that declares FOUND_ON_COMPLIANCE_TARGET
+#: (aws-core-tap#340). Kept equal to the manifest's depends_on floor.
 PLUGIN = "compliance_core"
-MIN_VERSION = "0.9.3"
+MIN_VERSION = "0.9.4"
 
 FINDING = "compliance_core__compliance_finding"
 VULNERABILITY = "compliance_core__compliance_vulnerability"
 CONCERNS = "CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core"
 CARRIES = "CARRIES_COMPLIANCE_FINDING__compliance_core"
+#: Where a finding was found. George chose option a of atc2 Q7 on 2026-12-10 (stackarmor_vdr critical path, RULING.md):
+#: "compliance_core declares a found-on edge from finding to where it was found, open on the target side; each scanner
+#: writes it". compliance_core declares it from the finding to any node, with no properties. aws_core writes it to the computing_core aws-ec2 host of the EC2
+#: instance a finding concerns (req-aws-landing-zone-inspector-compliance-8, req-aws-core-ssm-compliance-8).
+FOUND_ON = "FOUND_ON_COMPLIANCE_TARGET__compliance_core"
 #: computing_core's package (a hard dependency of aws_core): the carrier of an image finding's neutral finding.
 PACKAGE = "computing_core__package"
 #: The fields the projection writes on each type: the narrow contract the spec names.
@@ -51,7 +61,9 @@ NEEDED_FIELDS: dict[str, tuple[str, ...]] = {
     FINDING: ("source", "source_key", "name", "summary", "description", "status", "first_detected_at"),
     VULNERABILITY: ("vuln_id", "aliases", "cvss_score", "cvss_vector", "cvss_version", "cvss_source"),
 }
-NEEDED_EDGES: tuple[str, ...] = (CONCERNS, CARRIES)
+#: Every edge the projections write. FOUND_ON is in the contract, not optional: a compliance_core without it is too old,
+#: so the self-test refuses it while either projection is on.
+NEEDED_EDGES: tuple[str, ...] = (CONCERNS, CARRIES, FOUND_ON)
 #: The CONCERNS properties it writes, and the fix_state values it maps to.
 NEEDED_PROPERTIES: tuple[str, ...] = ("fixed_versions", "fix_state")
 #: Inspector's code finding type: projected with no vulnerability record (ruling Q124b).
@@ -320,8 +332,25 @@ def _finding_and_carriers(out: Projection, row: Mapping[str, Any], arn: str, nam
     out.nodes.append({"entity": {"ref": ref, "entity_type": FINDING, "name": fields["name"], "dimensions": {}}, "node": fields})
     for carrier_type, carrier_key in carriers_of(row):
         out.edges.append(edge_envelope(CARRIES, from_ref=node_ref(carrier_type, carrier_key), to_ref=ref, dimensions={}))
+    found_on(out, ref, concerned_resource(row.get("resource_type"), row.get("resource_id")))
     out.projected += 1
     return ref
+
+
+def found_on(out: Projection, finding: str, resource: tuple[str, str] | None) -> None:
+    """Stage ``FOUND_ON_COMPLIANCE_TARGET`` from a finding to the aws-ec2 host of the EC2 instance it concerns.
+
+    Only an EC2 instance has a host here: a Lambda function, an ECR repository or image, and a hybrid managed instance
+    write none. The host is named by key, never created: the EC2 collection creates it for every instance it reads
+    (req-aws-collector-ec2-host), and the permissive import skips the edge when no such host is live, as it skips the
+    carrier edge to an instance that is not.
+    """
+    if resource is None or resource[0] != EC2_INSTANCE_TYPE:
+        return
+    instance_id = well_formed_instance_id(resource[1])
+    if instance_id is None:
+        return
+    out.edges.append(edge_envelope(FOUND_ON, from_ref=finding, to_ref=ec2_host_ref(instance_id), dimensions={}))
 
 
 def _vulnerability(vuln_id: str, cvss: dict[str, Any] | None, *, aliases: list[str] | None = None) -> dict[str, Any]:

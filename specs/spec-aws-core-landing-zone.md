@@ -40,7 +40,7 @@ service models, which are offline data. GovCloud availability is **web**, cited 
 | req-aws-landing-zone-findings | [Security Findings](#security-findings) | Proposed | Active and recently closed (30 days) GuardDuty, Security Hub (control results included) and Access Analyzer findings with what each says about itself, and Config rule and conformance pack compliance with each rule's scope, parameters and policy body, for the run's own account; read to the end unless the operator sets a per-region limit or a read budget, incrementally from each source's last clean read; per-severity totals of active findings on the parent; findings surfaces never complete |
 | req-aws-landing-zone-inspector | [Inspector Findings](#inspector-findings) | Proposed | Every Amazon Inspector v2 finding type (package vulnerability, code vulnerability, network reachability) by default, down-selectable, for the run's own account, active and closed in 30 days, read to the end unless the shared findings limit is set; true totals and account status on the footprint; linked to the EC2 instance, Lambda function, ECR repository or image host they concern; never complete |
 | req-aws-landing-zone-inspector-reachability | [Inspector Reachability Is A Compound Edge](#inspector-reachability-is-a-compound-edge) | Proposed | The reachability finding is the middle node of the first compound edge: gateway source, network-interface destination, route table / security group / NACL path; retires with either end |
-| req-aws-landing-zone-inspector-compliance | [Inspector Findings In compliance_core](#inspector-findings-in-compliance_core) | Proposed | Off by default; an optional `depends_on` on compliance_core (>= 0.9.3), written by slug and never imported; projected from the stored rows as the run's last step; CVSS filled only when empty |
+| req-aws-landing-zone-inspector-compliance | [Inspector Findings In compliance_core](#inspector-findings-in-compliance_core) | Proposed | Off by default; an optional `depends_on` on compliance_core (>= 0.9.4), written by slug and never imported; projected from the stored rows as the run's last step; CVSS filled only when empty |
 | req-aws-landing-zone-inspector-packages | [Inspector Packages On The Image Host](#inspector-packages-on-the-image-host) | Proposed | An ECR image finding's packages as computing_core packages the image host installs, keyed as the SBOM parser keys them; with the projection on, the packages carry the finding, which is what fedramp_20x_vdr's reach walks |
 | req-aws-landing-zone-nongoals | [Non-Goals](#non-goals) | Proposed | Account vending, Macie, Control Tower Account Factory, AFT, findings closed before the 30-day window, writing back to a finding, joining Security Hub's copy of an Inspector finding |
 
@@ -599,17 +599,18 @@ method reads a CVE id and a CVSS vector instead of its worst case. It is **off b
 
 **The cross-plugin dependency, named** (AGENTS.md, plugins are hermetic: "when a cross-plugin dependency IS
 right it becomes a first-class spec concern"). aws_core declares `compliance_core` an **optional** `depends_on`
-with `min_version = "0.9.3"`, and nothing more: no pyproject dependency and no import of compliance_core code
+with `min_version = "0.9.4"`, and nothing more: no pyproject dependency and no import of compliance_core code
 (the preboot import scan would see one). The narrow contract is the slugs it writes and reads by name:
 `compliance_core__compliance_finding` (`source`, `source_key`, `name`, `summary`, `description`, `status`,
 `first_detected_at`), `compliance_core__compliance_vulnerability` (`vuln_id`, `aliases`, `cvss_score`,
 `cvss_vector`, `cvss_version`, `cvss_source`), `CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core`
-(`fixed_versions`, `fix_state`) and `CARRIES_COMPLIANCE_FINDING__compliance_core`. 0.8.13 was the floor because
+(`fixed_versions`, `fix_state`), `CARRIES_COMPLIANCE_FINDING__compliance_core` and, since aws-core-tap#340,
+`FOUND_ON_COMPLIANCE_TARGET__compliance_core` (see "Where it was found" below). 0.8.13 was the floor because
 it is the first release with all of them as written here: `fix_state` arrived in 0.8.8, the dimension
 declarations a live-dimension core needs in 0.8.12, and one `CARRIES_COMPLIANCE_FINDING` per pair in 0.8.13,
 which makes re-writing a carrier every run idempotent; the floor is 0.9.0, compliance_core's TAP 0.6.0 reset
 release, because no older release installs beside a 0.6.0 core, and from the v0.7.1 fleet floor (tap#1760) it is 0.9.3,
-compliance_core's v0.7.1-floor release (compliance-core-tap PR 125). Absent, compliance_core is simply not written, and every
+compliance_core's v0.7.1-floor release (compliance-core-tap PR 125), and since aws-core-tap#340 it is 0.9.4, the first release that declares `FOUND_ON_COMPLIANCE_TARGET`. Absent, compliance_core is simply not written, and every
 Inspector row is still collected.
 
 #### Implementation
@@ -619,7 +620,7 @@ Inspector row is still collected.
   further GRIFT batch. So turning the option on later back-fills every row already stored, and a projection
   failure never touches the collection.
 - **Readiness.** The collector's self-test fails (`INSPECTOR_COMPLIANCE_READY`, misconfigured) when the option is
-  on and compliance_core is not installed, is older than 0.9.3, or lacks one of the types, fields or edges named
+  on and compliance_core is not installed, is older than 0.9.4, or lacks one of the types, fields or edges named
   above. The run makes the same check before it projects: when it fails, the AWS data is still collected and
   written, the projection is not attempted, and the run records `INSPECTOR_COMPLIANCE_PROJECTION_FAILED` as an
   error with the reason (named in the run summary). A projection batch the importer rejects is recorded the same
@@ -654,18 +655,28 @@ Inspector row is still collected.
   node it concerns: the EC2 instance, the Lambda function, the ECR repository (for an image finding too). When the
   package chain names the finding's packages (`req-aws-landing-zone-inspector-packages`), the packages carry it
   instead (see there). A row whose resource aws_core cannot name is projected with no carrier.
+- **Where it was found** (aws-core-tap#340, SAV-3). George chose option a of atc2 Q7 on 2026-12-10 (stackarmor_vdr
+  critical path, tap-sessions handoffs RULING.md): "compliance_core declares a found-on edge from finding to where it
+  was found, open on the target side; each scanner writes it". A row whose resource is an EC2 instance (named by its id
+  or its instance ARN) also writes `FOUND_ON_COMPLIANCE_TARGET__compliance_core` from its neutral finding to the
+  computing_core host `(aws-ec2, instance id)`, a resolved finding too. The host is named by key, never created here.
+  The EC2 collection creates it (`req-aws-collector-ec2-host`), and the permissive import skips the edge when no such
+  host is live, as it skips the carrier edge to an instance that is not. A Lambda function or an ECR repository or
+  image writes no found-on edge here. The edge is written by slug, like the rest of the contract, and is part of what
+  readiness checks: a compliance_core that does not register it fails the self-test while the option is on.
 
 #### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
 | req-aws-landing-zone-inspector-compliance-1 | Off By Default | Proposed | With the option absent or false, no compliance_core node or edge is written and readiness is not checked. | |
-| req-aws-landing-zone-inspector-compliance-2 | Optional, Never Imported | Proposed | `depends_on` names compliance_core `optional = true`, `min_version = "0.9.3"`; pyproject names no compliance-core-tap; no module imports `tap_plugin.compliance_core`. | A test scans the package. |
+| req-aws-landing-zone-inspector-compliance-2 | Optional, Never Imported | Proposed | `depends_on` names compliance_core `optional = true`, `min_version = "0.9.4"`; pyproject names no compliance-core-tap; no module imports `tap_plugin.compliance_core`. | A test scans the package. |
 | req-aws-landing-zone-inspector-compliance-3 | Readiness Fails Loud | Proposed | Self-test fails when the option is on and compliance_core is missing, too old or lacks a needed type, field or edge; at run start the same failure collects the AWS data, skips the projection and records the reason as an error. | |
 | req-aws-landing-zone-inspector-compliance-4 | Projected From Stored Rows | Proposed | The projection reads stored rows, so a row collected before the option was on is projected on the first run after. | |
 | req-aws-landing-zone-inspector-compliance-5 | The Neutral Shape | Proposed | Each projected package row is one `compliance_finding` (`aws_inspector`, finding ARN), a `CONCERNS_COMPLIANCE_VULNERABILITY` to the vulnerability chosen and looked up as above with `fixed_versions` and `fix_state` as mapped, and a carrier edge; a code row is the finding and its carrier edge only, with no vulnerability node or `CONCERNS` edge. | Q124b. |
 | req-aws-landing-zone-inspector-compliance-6 | CVSS Only When Empty | Proposed | A vulnerability with a CVSS score keeps it; one without gets Inspector's top-ranked entry with its vector; EPSS, exploit flags and the adjusted score are never written to the vulnerability. | |
 | req-aws-landing-zone-inspector-compliance-7 | Resolved Only On A Closed Read | Proposed | A neutral finding is `resolved` only when its row is CLOSED; a row a truncated read did not return stays as it was. | |
+| req-aws-landing-zone-inspector-compliance-8 | Found On The Instance's Host | Implemented | A row whose resource is an EC2 instance writes one `FOUND_ON_COMPLIANCE_TARGET` from its finding to the `(aws-ec2, instance id)` host, named by key and never created; no other resource type writes one; readiness fails while the option is on and compliance_core does not register the edge. | George chose option a of atc2 Q7 (2026-12-10); aws-core-tap#340. `tests/test_found_on.py` |
 
 ### Inspector Packages On The Image Host
 ----

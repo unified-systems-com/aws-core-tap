@@ -108,6 +108,8 @@ from .credentials import (
     secret_ref_of,
 )
 from .customfns import build_custom_fn_registry
+from .ec2_hosts import INSTANCE_TYPE as EC2_INSTANCE_TYPE
+from .ec2_hosts import host_writes
 from .ecs import CONTAINER_TYPE as ECS_CONTAINER_TYPE
 from .ecs import image_writes, revision_label, walks_of, withhold_undescribed_task_definitions
 from .edges import EdgeError, account_ref, emit_containment, emit_edges
@@ -223,6 +225,9 @@ _SITE_CREDENTIAL_REPORT_GENERATION = "3c71"
 _SITE_SSM_COMPLIANCE_FAILED = "4abb"
 _SITE_SSM_COMPLIANCE_NOTICE = "e362"
 _SITE_SSM_COMPLIANCE_SUBMITTED = "1775"
+# The host each EC2 instance is (req-aws-collector-ec2-host).
+_SITE_EC2_HOST_NOTICE = "6721"
+_SITE_EC2_HOST_WRITES_FAILED = "d6fa"
 
 #: How many non-complete claims the run log names one by one; the counts always cover all of them.
 _AUTHORITY_DETAIL_CAP = 200
@@ -1299,6 +1304,33 @@ class Boto3Collector(CollectorBase):
                 node_envelopes.extend(n for n in images.nodes if envelope_ref(n) not in present)
                 edge_envelopes.extend(images.edges)
 
+        # --- The host each EC2 instance is (req-aws-collector-ec2-host; George: option b of atc2 Q9) ---
+        # computing_core's aws-ec2 host for every instance this batch carries, created under the shared-fact rule, and
+        # REPRESENTS_HOST to it, with one complete claim per instance so the edge is withdrawn by scope (ec2_hosts.py).
+        # Staged after every reader, so only an instance that reached the batch gets a host. A defect here keeps the
+        # instances and makes no claim, so nothing is proposed for removal on a read that did not happen.
+        ec2_hosts_failed: str | None = None
+        instances = [n for n in node_envelopes if n["entity"]["entity_type"] == EC2_INSTANCE_TYPE]
+        if instances:
+            try:
+                hosts = host_writes(instances)
+            except Exception as exc:  # noqa: BLE001 — isolates a defect in this shaping, never the run
+                ec2_hosts_failed = type(exc).__name__
+                self._ctx.report.error(
+                    _SITE_EC2_HOST_WRITES_FAILED,
+                    "EC2_HOST_WRITES_FAILED",
+                    f"EC2 instance hosts were not staged: {type(exc).__name__}: {exc}. The instances were collected; "
+                    "no REPRESENTS_HOST edge was written or claimed this run.",
+                    message_data={"instances": len(instances), "exception": type(exc).__name__},
+                )
+            else:
+                for code, message in hosts.notices:
+                    self._ctx.report.warn(_SITE_EC2_HOST_NOTICE, code, message)
+                present = {envelope_ref(n) for n in node_envelopes}
+                node_envelopes.extend(n for n in hosts.nodes if envelope_ref(n) not in present)
+                edge_envelopes.extend(hosts.edges)
+                judged.extend(hosts.judged)
+
         # --- one GRIFT batch per run, everything named by identity (req-aws-collector-identity) ---
         # A node whose declared key has a hole would be created afresh on every run, so the run
         # fails here rather than send it. Permissive dangling mode: an endpoint naming a node no
@@ -1516,6 +1548,8 @@ class Boto3Collector(CollectorBase):
             summary += (
                 f" ECS container images NOT staged ({images_failed}): no RUNS_IMAGE or TAGS_IMAGE edge this run."
             )
+        if ec2_hosts_failed is not None:
+            summary += f" EC2 instance hosts NOT staged ({ec2_hosts_failed}): no REPRESENTS_HOST edge this run."
         if projection_failed is not None:
             summary += f" Inspector findings NOT projected into compliance_core: {projection_failed}"
         if ssm_projection_failed is not None:

@@ -13,6 +13,7 @@ back-fills) and writes one more GRIFT batch:
     compliance_finding (source aws_ssm_patch, source_key = <account>:<instance id>:<CVE>)                     (Q141b)
       -CONCERNS_COMPLIANCE_VULNERABILITY {fix_state: fixed}-> compliance_vulnerability
     <the instance> -CARRIES_COMPLIANCE_FINDING-> compliance_finding
+    compliance_finding -FOUND_ON_COMPLIANCE_TARGET-> computing_core host (aws-ec2, instance id), EC2-backed only  (atc2 Q7, option a)
 
 A finding is written for an (instance, CVE) pair only while a patch that resolves the CVE is not in effect on the
 instance (:data:`EXPOSED_STATES`), and is written ``resolved`` once every patch the instance reports for the CVE is in
@@ -43,6 +44,7 @@ from .compliance import (
     Projection,
     _CVE,
     _vulnerability,
+    found_on,
 )
 from .edges import edge_envelope
 from .identity import composite_natural_key, node_ref
@@ -286,6 +288,8 @@ def _finding(out: Projection, key: str, instance_id: str, cve: str, pair: _Pair,
     )
     carrier_type, carrier_key = carrier_of(instance_id, pair.resource_type)
     out.edges.append(edge_envelope(CARRIES, from_ref=node_ref(carrier_type, carrier_key), to_ref=ref, dimensions={}))
+    # Where it was found (atc2 Q7, option a): the EC2 instance's aws-ec2 host; a hybrid managed instance has none.
+    found_on(out, ref, (carrier_type, carrier_key))
     out.projected += 1
 
 
