@@ -2877,6 +2877,12 @@ same.
   `aws_ssm_managed_instance` for a hybrid (`mi-`) node, which has no other node. Like Inspector's, the edge names the
   EC2 instance by its id and is written whether or not that instance was collected; the permissive import skips it
   when no such node is live.
+- **Where it was found** (aws-core-tap#340, SAV-3; George chose option a of atc2 Q7 on 2026-12-10, tap-sessions
+  handoffs RULING.md: "compliance_core declares a found-on edge from finding to where it was found, open on the target
+  side; each scanner writes it"). An EC2-backed instance's finding also writes `FOUND_ON_COMPLIANCE_TARGET` to the
+  computing_core host `(aws-ec2, instance id)`, named by key and never created here, so the permissive import skips it
+  when no such host is live. A hybrid (`mi-`) node has no aws-ec2 host and writes none. Readiness is the shared check,
+  which names this edge.
 
 #### Deliberately Not Included
 
@@ -2895,6 +2901,7 @@ same.
 | req-aws-core-ssm-compliance-5 | A Finding Per Exposed Instance And CVE | Implemented | An (instance, CVE) pair with a patch in `MISSING`, `FAILED`, `INSTALLED_PENDING_REBOOT` or `AVAILABLE_SECURITY_UPDATE` is one open `compliance_finding` (`aws_ssm_patch`, `<account>:<instance>:<CVE>`) with `CONCERNS_COMPLIANCE_VULNERABILITY` (`fix_state` `fixed`) and one carrier edge; a pair whose patches are only `INSTALLED`, `INSTALLED_OTHER`, `INSTALLED_REJECTED` or `NOT_APPLICABLE` writes no new finding. | Q141b; Q148b for `INSTALLED_PENDING_REBOOT`, `AVAILABLE_SECURITY_UPDATE` and `INSTALLED_REJECTED`. |
 | req-aws-core-ssm-compliance-6 | Resolved Only On A Positive Record | Implemented | A held open finding is written `resolved` when its pair is still reported with no exposed patch, or when the instance's `REPORTS_PATCH` read in this run was complete and asserted no exposed patch for the CVE; a failed or partial read, an instance with no patch state, an instance no longer reported at all, and a run that did not select the managed-instance and patch types resolve nothing. | George's ruling Q161 option a (2026-11-24). `tests/test_ssm_compliance.py` (pure rules; the grid cases need compliance_core loaded). |
 | req-aws-core-ssm-compliance-7 | Carried By The Instance | Implemented | An EC2-backed instance's finding is carried by `aws_ec2_instance` (its instance id), a hybrid one's by its `aws_ssm_managed_instance`. | Q148a; as Inspector's EC2 finding is carried. |
+| req-aws-core-ssm-compliance-8 | Found On The Instance's Host | Implemented | An EC2-backed instance's finding writes one `FOUND_ON_COMPLIANCE_TARGET` to the `(aws-ec2, instance id)` host, named by key and never created; a hybrid one writes none; readiness fails while the switch is on and compliance_core does not register the edge. | George chose option a of atc2 Q7 (2026-12-10); aws-core-tap#340. `tests/test_found_on.py` |
 
 ### Lambda Resource Policy
 ----

@@ -108,6 +108,7 @@ no encrypted secrets) are inherited as v0 fences.
 | req-aws-collector-concurrency | [Paced Concurrent Collection](#paced-concurrent-collection) | Proposed | Fetch threads paced per AWS throttle scope (account, region, service, action), our own token bucket per lane at the operator's `api_share`, one client per lane, token at the send, no probing above a throttle, results folded in manifest order |
 | req-aws-collector-grift-batch | [GRIFT Batch Assembly](#grift-batch-assembly) | Approved for Development | One batch/run; provenance; no deletion semantics |
 | req-aws-collector-edge-authority | [Edge Authority Claims](#edge-authority-claims) | Implemented | Per anchor, how each manifest edge rule's source, and each Organizations placement and attachment read, was read (complete, partial, failed); one `edge_cases.authority` claim per scope, sent only to an importer that accepts the section; a failed or truncated sub-call is never `complete` |
+| req-aws-collector-ec2-host | [EC2 Instance Is A Host](#ec2-instance-is-a-host) | Implemented | Every EC2 instance the run reads is joined to computing_core's `(aws-ec2, instance id)` host by `REPRESENTS_HOST`, the host created under the shared-fact rule; the edge is withdrawn by scope (a terminated or gone instance in the read scope), never by writer (George chose option b of atc2 Q9; aws-core-tap#340) |
 | req-aws-collector-progress | [Run Progress](#run-progress) | Proposed | A run writes progress lines to the process log while it works: a start line, a throttled heartbeat naming the entry being read, a line when the reads end, and a line when the batch is imported; counts only |
 | req-aws-collector-audit-ledger | [Audit Verifiability](#audit-verifiability) | Approved for Development | Per-run AWS call ledger → `CollectionJob.results`; step one of the verifiability theme |
 | req-aws-collector-tags | [Resource Tags](#resource-tags) | Approved for Development | Per-node `tags.source` (RGTA default / per-service side-quest); one canonical `{str:str}` field. Proposed amendment ACs `-9`..`-15` (landing-zone epic): declared lanes including `none`, the Organizations lane, AWS-reserved keys kept, untaggable declared, every new type declares its lane, a per-entity-type lane registry for types with no manifest entry, the `service` lane reads every page |
@@ -2184,6 +2185,9 @@ are never the same value.
   removal is the reconcile surfaces' business. Nor is `NESTED_UNDER_PARENT` inbound at a parent: a
   child the model refused is not sent, so a parent's inbound set can be short by a true edge.
   `DELEGATES_TO_ACCOUNT` is fixed by its delegation's own key and never goes stale.
+- **The EC2 host edge.** `REPRESENTS_HOST` outbound is claimed at every EC2 instance the run writes, as
+  `req-aws-collector-ec2-host` sets out: `complete` for an instance read with an id AWS issues (a terminated one
+  asserting none), `partial` for any other.
 - **Sent only where accepted.** The claims are carried as the batch's `edge_cases.authority` when
   the running tap's GRIFT schema defines that section. The plugin's tap floor (`>=0.3.0`) has it, so
   the check no longer changes what a supported tap receives; on an older tap the claims would be
@@ -2205,6 +2209,76 @@ are never the same value.
 | req-aws-collector-edge-authority-6 | Sent Only Where Accepted | Implemented | The `edge_cases` section is written only when the importer's own schema defines it; the run record says whether it was sent. | Drop the check when `requires_tap` reaches a release that has the section. |
 | req-aws-collector-edge-authority-7 | Organizations Placement Is Claimed | Implemented | Every account and OU the Organizations reader writes carries one `NESTED_UNDER_PARENT` outbound claim: `complete` only when the read behind its one parent was whole (an OU: the listing that named it; an account: the whole placement walk, and named under exactly one parent); an errored page is `failed`, an account named under no parent or two is `partial`. | aws-core-tap#88: the stale parent edge a `MoveAccount` leaves. `tests/test_organizations_edge_authority.py::TestPlacement`. |
 | req-aws-collector-edge-authority-8 | Organizations Attachments Are Claimed | Implemented | Every customer-managed Organizations policy the reader writes carries one `ATTACHED_TO_TARGET` outbound claim from its `ListTargetsForPolicy` read: an errored page is `failed`, an unmappable target `partial`; an AWS-managed policy (shared by every organization in the partition) is never claimed. | `tests/test_organizations_edge_authority.py::TestAttachments`. |
+
+### EC2 Instance Is A Host
+----
+RID: `req-aws-collector-ec2-host`
+
+Status: `Implemented`
+
+computing_core names an EC2-backed host `(aws-ec2, <instance id>)`, and its host model says joining two nodes that
+share an id is "a separate assertion, never an inference". Before this requirement nothing made that assertion for an
+aws_core EC2 instance: the only path from a host to its instance ran through one scanner's own node (qualys), and a grid
+scanned by tenable, anchore or grype had none. So from a finding's host nothing stated on the instance was reachable,
+not the Auto Scaling group that manages it and not its tags (aws-core-tap#340, SAV-3, the stackarmor_vdr critical path).
+
+George chose option b of atc2 Q9 on 2026-12-10 (stackarmor_vdr critical path, tap-sessions handoffs RULING.md):
+"aws_core writes the host<->EC2 edge from its EC2 collection; qualys also writes it, behind its optional aws_core
+setting". atc2 ruled the same day how it is withdrawn: by scope, not by writer. An edge is one relationship
+whoever writes it. It is retired only when its instance lies in an account and region the run read and the instance or
+the pairing was absent. AWS is the authority on whether the instance exists.
+
+#### Implementation
+
+- **The edge.** `REPRESENTS_HOST__aws_core` (`edges/REPRESENTS_HOST.edge.json`): `aws_core__aws_ec2_instance` ->
+  `computing_core__host`, identity `discriminators: []`, no properties, a reference (the host is a shared fact, not
+  contained by the instance). Modelled on `REPRESENTS_EC2_INSTANCE`. Because the identity is the type and the two
+  ends, qualys writing the same pairing writes the same edge.
+- **Who writes it.** After every reader, the collector passes every `aws_ec2_instance` envelope its batch carries to
+  `collectors/boto3_collector/ec2_hosts.py` (`host_writes`). It is not a manifest edge rule: the target is another
+  plugin's type, which the rule fence drops, and core never mints an edge's missing endpoint, so the host must be
+  staged in the same batch, as the ECS image host is (`req-aws-collector-ecs-20`).
+- **The host, under the shared-fact rule.** A host the grid does not hold is sent with its key alone: the host type
+  `aws-ec2` on the envelope's `tap.computing.host_type` dimension, `stable_id` = the instance id, plus
+  `tap.computing.cloud` `aws` (the classification computing_core assigns to that dimension). Its envelope name is the
+  instance id, as qualys names a minted `aws-ec2` host. A host the grid holds is not sent at all, and the edge names it
+  by key, so nothing another writer stated about it (its name, OS, kind) is touched. The held hosts are read in one
+  query per run. A lookup that fails creates nothing, names every host by key and records `EC2_HOST_LOOKUP_FAILED`;
+  the permissive import skips an edge to a host nothing live answers to. The type is a custom reader's, so it has a
+  `reader_sensitivity.json` row (reader `ec2_hosts`), and a missing, unreviewed or credential row writes nothing.
+- **Withdrawn by scope.**
+  - *Read and present.* Every instance the batch carries gets one `REPRESENTS_HOST` outbound edge-authority claim
+    (`req-aws-collector-edge-authority`), `complete`: the one edge to its own host is the whole set. tap's scope is
+    every live edge of that type at the anchor whoever wrote it, so a wrong pairing from any writer is proposed for
+    removal, and the right one, which is the same edge whoever wrote it, is asserted.
+  - *Read and terminated.* AWS keeps listing a terminated instance for a while after it ends. It gets no host and
+    no edge, and its claim is `complete` with nothing asserted, so the edge it had is proposed for removal even when
+    another writer still asserts the pairing. `shutting-down` keeps its host until it is terminated.
+  - *Read and gone.* An instance no longer listed in an account and region the run read is retired through that
+    listing's completeness surface (`HOSTS_EC2_INSTANCE`), and core ends a retired node's edges with it. Afterwards no
+    writer can link the tombstoned instance again.
+  - *Not read.* An instance in an account or region the run did not read has no anchor, no claim and no surface in
+    the run, so its edge stays.
+  - The host is never retired here: it is a shared fact other writers may hold.
+- **An id AWS does not issue.** An instance whose id is not `i-` and 8 or 17 hex digits gets no host and no edge, and
+  its claim is `partial`, so nothing is claimed absent. `EC2_HOST_ID_UNRECOGNISED` names it.
+- **Isolated.** A defect in this staging keeps the run and its instances. It is an error diagnostic
+  (`EC2_HOST_WRITES_FAILED`), named in the run summary, and makes no claim, so nothing is proposed for removal on a
+  read that did not happen.
+- **Applying.** A claim's proposals are removed by the run's reconcile phase when the operator armed the run's
+  reconciliation authority (tap `req-grid-reconcile-edge-authority`, `-9`). Otherwise they stay recorded proposals.
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-aws-collector-ec2-host-1 | One Edge Per Instance | Implemented | An instance the run reads is joined to its `(aws-ec2, instance id)` host by exactly one `REPRESENTS_HOST`, and a second collection leaves exactly one. | SAV-3 V1. `tests/test_ec2_hosts.py` |
+| req-aws-collector-ec2-host-2 | The Host Is A Shared Fact | Implemented | A host the grid does not hold is created with its key and `tap.computing.cloud` `aws` only; a held host is not sent and keeps every field another writer wrote; a failed lookup creates nothing and says so; a refused sensitivity row writes nothing. | |
+| req-aws-collector-ec2-host-3 | A Replaced Instance Ends Its Edge | Implemented | When an instance is replaced, the new instance and its new host are joined. The old instance, listed `terminated`, asserts no host under a `complete` claim, and its edge is removed when the run's authority is applied. An instance gone from the read scope ends its edge with its own retirement. | SAV-3 V3. |
+| req-aws-collector-ec2-host-4 | An Unrecognised Id Claims Nothing Absent | Implemented | An instance id that is not one AWS issues gets no host and no edge, and its claim is `partial`. | |
+| req-aws-collector-ec2-host-5 | Reachable Without A Scanner | Implemented | A host reaches its instance and the instance's Auto Scaling group through `REPRESENTS_HOST` and `MANAGES_EC2_INSTANCE` alone, with no scanner-owned node on the path. | SAV-3 V2. V4 (a host scanned only by tenable) is the same node, `(aws-ec2, i-...)`, once tenable writes it (`req-tenable-observed-host-2`, atc2 Q8 option a). |
+| req-aws-collector-ec2-host-6 | Outside The Read Scope, Kept | Implemented | An edge whose instance lies in an account or region the run did not read survives the run, whoever wrote it, and nothing is proposed for it. | atc2, 2026-12-10. |
+| req-aws-collector-ec2-host-7 | One Relationship, AWS Decides Existence | Implemented | Another writer's `REPRESENTS_HOST` for the same pairing is the same edge, and the run neither duplicates it nor proposes it. A terminated instance's edge ends even when another writer asserted the pairing before the run. | George chose option b of atc2 Q9 (qualys writes it too); the scope rule is atc2's. |
 
 ### Run Progress
 ----

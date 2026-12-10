@@ -384,6 +384,14 @@
       }
     },
     {
+      "entity_type": "computing_core__host",
+      "reader": "ec2_hosts",
+      "sensitivity": {
+        "status": "reviewed_none_known",
+        "basis": "Read the fields ec2_hosts.py host_writes sends for an EC2 instance's host (2026-12-10, aws-core-tap#340): the tap.computing.host_type dimension on the envelope (the constant aws-ec2, not a field), the tap.computing.cloud dimension (the constant aws), and stable_id (DescribeInstances Reservations[].Instances[].InstanceId, already stored verbatim as aws_ec2_instance.instance_id). The envelope name is the same instance id. No other host field is written, and a host the grid already holds is not sent."
+      }
+    },
+    {
       "entity_type": "computing_core__image_tag",
       "reader": "ecs",
       "sensitivity": {

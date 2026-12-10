@@ -32,6 +32,36 @@ def _manifest_path() -> Path:
     return next((PLUGIN_ROOT / "tap_plugin").glob("*/tap-plugin.toml"))
 
 
+#: Edge types the runs-level validator cannot exercise, each with the target it cannot build; the validator's own
+#: failure for each is the one expected message, and any other failure still fails. tap's ``_check_create_edges``
+#: builds an edge's target from a synthetic payload, and a ``computing_core__host`` cannot be made that way: its key
+#: names the ``tap.computing.host_type`` dimension, which a payload does not carry. The edge itself is created through
+#: core in ``test_ec2_hosts.py``. Drop an entry when the validator can build the target (a test below fails then).
+VALIDATOR_CANNOT_BUILD_TARGET: dict[str, str] = {
+    "REPRESENTS_HOST__aws_core": "computing_core__host",
+}
+
+
+def _expected_gap(check_id: str, message: object) -> bool:
+    slug = getattr(message, "path", None)
+    target = VALIDATOR_CANNOT_BUILD_TARGET.get(str(slug))
+    return (
+        check_id == "create-edges"
+        and target is not None
+        and getattr(message, "text", "") == f"Cannot create target entity '{target}' for edge '{slug}'"
+    )
+
+
+def _unexpected_failures(result) -> list[str]:
+    """Every error message of the result but the validator gaps declared above."""
+    return [
+        f"{check.id}: {message.text}"
+        for check in result.checks
+        for message in check.messages
+        if message.severity == "error" and not _expected_gap(check.id, message)
+    ]
+
+
 def _declared_model_count() -> int:
     """Number of models declared in the plugin manifest.
 
@@ -112,7 +142,13 @@ class TestAwsCoreLoads:
 @pytest.mark.django_db
 class TestAwsCoreRuns:
     def test_runs_passes(self, runs_result):
-        assert runs_result.ok, runs_result.to_human()
+        assert _unexpected_failures(runs_result) == [], runs_result.to_human()
+
+    def test_each_declared_validator_gap_is_still_a_gap(self, runs_result):
+        """An entry the validator can now build is stale: remove it so the edge is checked again."""
+        edge_check = next(c for c in runs_result.checks if c.id == "create-edges")
+        gaps = {m.path for m in edge_check.messages if _expected_gap(edge_check.id, m)}
+        assert gaps == set(VALIDATOR_CANNOT_BUILD_TARGET)
 
     def test_all_declared_models_create(self, runs_result):
         node_check = next(c for c in runs_result.checks if c.id == "create-nodes")
@@ -121,7 +157,9 @@ class TestAwsCoreRuns:
 
     def test_edges_create(self, runs_result):
         edge_check = next(c for c in runs_result.checks if c.id == "create-edges")
-        assert edge_check.status == "pass"
+        unexpected = [m.text for m in edge_check.messages if m.severity == "error" and not _expected_gap(edge_check.id, m)]
+        assert unexpected == []
+        assert edge_check.status == ("fail" if VALIDATOR_CANNOT_BUILD_TARGET else "pass")
 
     def test_grift_imports(self, runs_result):
         grift_check = next(c for c in runs_result.checks if c.id == "grift-import")
@@ -131,7 +169,7 @@ class TestAwsCoreRuns:
         from tap_grid.models import Entity
 
         result, count_before, count_after = runs_build
-        assert result.ok
+        assert _unexpected_failures(result) == []
         assert count_after == count_before
         # And nothing the build wrote is visible from this test, whichever test ran it.
         assert Entity.objects.count() == count_before

@@ -604,7 +604,8 @@ with `min_version = "0.9.3"`, and nothing more: no pyproject dependency and no i
 `compliance_core__compliance_finding` (`source`, `source_key`, `name`, `summary`, `description`, `status`,
 `first_detected_at`), `compliance_core__compliance_vulnerability` (`vuln_id`, `aliases`, `cvss_score`,
 `cvss_vector`, `cvss_version`, `cvss_source`), `CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core`
-(`fixed_versions`, `fix_state`) and `CARRIES_COMPLIANCE_FINDING__compliance_core`. 0.8.13 was the floor because
+(`fixed_versions`, `fix_state`), `CARRIES_COMPLIANCE_FINDING__compliance_core` and, since aws-core-tap#340,
+`FOUND_ON_COMPLIANCE_TARGET__compliance_core` (see "Where it was found" below). 0.8.13 was the floor because
 it is the first release with all of them as written here: `fix_state` arrived in 0.8.8, the dimension
 declarations a live-dimension core needs in 0.8.12, and one `CARRIES_COMPLIANCE_FINDING` per pair in 0.8.13,
 which makes re-writing a carrier every run idempotent; the floor is 0.9.0, compliance_core's TAP 0.6.0 reset
@@ -654,6 +655,15 @@ Inspector row is still collected.
   node it concerns: the EC2 instance, the Lambda function, the ECR repository (for an image finding too). When the
   package chain names the finding's packages (`req-aws-landing-zone-inspector-packages`), the packages carry it
   instead (see there). A row whose resource aws_core cannot name is projected with no carrier.
+- **Where it was found** (aws-core-tap#340, SAV-3). George chose option a of atc2 Q7 on 2026-12-10 (stackarmor_vdr
+  critical path, tap-sessions handoffs RULING.md): "compliance_core declares a found-on edge from finding to where it
+  was found, open on the target side; each scanner writes it". A row whose resource is an EC2 instance (named by its id
+  or its instance ARN) also writes `FOUND_ON_COMPLIANCE_TARGET__compliance_core` from its neutral finding to the
+  computing_core host `(aws-ec2, instance id)`, a resolved finding too. The host is named by key, never created here.
+  The EC2 collection creates it (`req-aws-collector-ec2-host`), and the permissive import skips the edge when no such
+  host is live, as it skips the carrier edge to an instance that is not. A Lambda function or an ECR repository or
+  image writes no found-on edge here. The edge is written by slug, like the rest of the contract, and is part of what
+  readiness checks: a compliance_core that does not register it fails the self-test while the option is on.
 
 #### Acceptance Criteria
 
@@ -666,6 +676,7 @@ Inspector row is still collected.
 | req-aws-landing-zone-inspector-compliance-5 | The Neutral Shape | Proposed | Each projected package row is one `compliance_finding` (`aws_inspector`, finding ARN), a `CONCERNS_COMPLIANCE_VULNERABILITY` to the vulnerability chosen and looked up as above with `fixed_versions` and `fix_state` as mapped, and a carrier edge; a code row is the finding and its carrier edge only, with no vulnerability node or `CONCERNS` edge. | Q124b. |
 | req-aws-landing-zone-inspector-compliance-6 | CVSS Only When Empty | Proposed | A vulnerability with a CVSS score keeps it; one without gets Inspector's top-ranked entry with its vector; EPSS, exploit flags and the adjusted score are never written to the vulnerability. | |
 | req-aws-landing-zone-inspector-compliance-7 | Resolved Only On A Closed Read | Proposed | A neutral finding is `resolved` only when its row is CLOSED; a row a truncated read did not return stays as it was. | |
+| req-aws-landing-zone-inspector-compliance-8 | Found On The Instance's Host | Implemented | A row whose resource is an EC2 instance writes one `FOUND_ON_COMPLIANCE_TARGET` from its finding to the `(aws-ec2, instance id)` host, named by key and never created; no other resource type writes one; readiness fails while the option is on and compliance_core does not register the edge. | George chose option a of atc2 Q7 (2026-12-10); aws-core-tap#340. `tests/test_found_on.py` |
 
 ### Inspector Packages On The Image Host
 ----
