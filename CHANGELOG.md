@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.7](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.6...v0.10.7) (2026-12-10)
+
+
+### Features
+
+* host-group action, ASG and declared tag groups from AWS (SAV-2) ([9b76626](https://github.com/unified-systems-com/aws-core-tap/commit/9b76626cdc69416bf1428dba0b1dc7b9474ec803))
+* host-group action, ASG and declared tag groups from AWS (SAV-2) ([33fa36c](https://github.com/unified-systems-com/aws-core-tap/commit/33fa36c2f8cb5b27d7c17425d447824290ca6e82))
+
 ## [0.10.6](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.5...v0.10.6) (2026-12-10)
 
 
