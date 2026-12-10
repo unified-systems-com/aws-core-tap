@@ -1,0 +1,17 @@
+{
+  "slug": "REPRESENTS_HOST__aws_core",
+  "name": "Represents Host",
+  "description": "This EC2 instance is that host (instance -> host): the computing_core host of host type aws-ec2 whose stable_id is the instance id (i-...). One relationship whoever writes it: aws_core's EC2 collection writes it for every instance it reads that is not terminated, and qualys writes it behind its optional aws_core setting. It is withdrawn by scope: a terminated instance's complete claim asserts none, and an instance gone from an account and region the run read retires, and the edge ends with it; an instance in an account or region the run did not read keeps its edge. A host that is not an EC2 instance has none. A reference, not containment: the host is a shared fact. Ruled by George 2026-12-10 (stackarmor_vdr critical path, Q9b; aws-core-tap#340, req-aws-collector-ec2-host).",
+  "sources": [
+    "aws_core__aws_ec2_instance"
+  ],
+  "targets": [
+    "computing_core__host"
+  ],
+  "identity": {
+    "discriminators": []
+  },
+  "default_dimensions": {
+    "tap.computing.cloud": "aws"
+  }
+}
