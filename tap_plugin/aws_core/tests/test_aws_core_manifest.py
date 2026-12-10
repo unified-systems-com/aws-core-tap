@@ -32,11 +32,12 @@ def _manifest_path() -> Path:
     return next((PLUGIN_ROOT / "tap_plugin").glob("*/tap-plugin.toml"))
 
 
-#: Edge types the runs-level validator cannot exercise, each with the target it cannot build; the validator's own
-#: failure for each is the one expected message, and any other failure still fails. tap's ``_check_create_edges``
-#: builds an edge's target from a synthetic payload, and a ``computing_core__host`` cannot be made that way: its key
-#: names the ``tap.computing.host_type`` dimension, which a payload does not carry. The edge itself is created through
-#: core in ``test_ec2_hosts.py``. Drop an entry when the validator can build the target (a test below fails then).
+#: WORKAROUND(unified-systems-com/tap#1879): edge types the runs-level validator cannot exercise, each with the target
+#: it cannot build; the validator's own failure for each is the one expected message, and any other failure still
+#: fails. tap's ``_check_create_edges`` builds an edge's target from a synthetic payload with no envelope dimensions,
+#: and core refuses a ``computing_core__host`` made that way: its key names the ``tap.computing.host_type`` dimension
+#: (req-grid-entity-natural-key-30). The edge itself is created through core in ``test_ec2_hosts.py``. Drop an entry
+#: when the validator can build the target (a test below fails then).
 VALIDATOR_CANNOT_BUILD_TARGET: dict[str, str] = {
     "REPRESENTS_HOST__aws_core": "computing_core__host",
 }
