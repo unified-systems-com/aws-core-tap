@@ -40,9 +40,10 @@ SOURCE = "aws_inspector"
 #: compliance_core's slug, and the first release that carries everything below as written (fix_state 0.8.8,
 #: dimension declarations 0.8.12, one CARRIES_COMPLIANCE_FINDING per pair 0.8.13), raised to 0.9.0, its TAP 0.6.0
 #: reset release and the first that installs beside a 0.6.0 core, then to 0.9.3, its v0.7.1-floor release
-#: (compliance-core-tap PR 125, tap#1760). Kept equal to the manifest's depends_on floor.
+#: (compliance-core-tap PR 125, tap#1760), then to 0.9.4, the first that declares FOUND_ON_COMPLIANCE_TARGET
+#: (aws-core-tap#340). Kept equal to the manifest's depends_on floor.
 PLUGIN = "compliance_core"
-MIN_VERSION = "0.9.3"
+MIN_VERSION = "0.9.4"
 
 FINDING = "compliance_core__compliance_finding"
 VULNERABILITY = "compliance_core__compliance_vulnerability"

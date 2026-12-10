@@ -2803,7 +2803,7 @@ hybrid one; (b) `INSTALLED_PENDING_REBOOT` and `AVAILABLE_SECURITY_UPDATE` are e
 are, and `INSTALLED_REJECTED` is not.
 
 **The cross-plugin dependency** is the one `req-aws-landing-zone-inspector-compliance` names: compliance_core is an
-optional `depends_on` at `min_version = "0.9.3"`, written by slug and read through the registries, never imported.
+optional `depends_on` at `min_version = "0.9.4"`, written by slug and read through the registries, never imported.
 This projection writes the same contract (`compliance_finding`, `compliance_vulnerability`,
 `CONCERNS_COMPLIANCE_VULNERABILITY` with `fix_state`, `CARRIES_COMPLIANCE_FINDING`) and adds one edge type of
 aws_core's own, `RESOLVES_VULNERABILITY`. Its readiness is the Inspector projection's check, since the contract is the
@@ -2821,7 +2821,7 @@ same.
   back-fills, a projection failure never touches the collection, and a region whose walk failed this run is projected
   from the edges its last good read left (a failed read retires nothing, `req-aws-core-ssm-patch-state-10`).
 - **Readiness.** The self-test fails (`SSM_COMPLIANCE_READY`, misconfigured) when the switch is on and compliance_core
-  is not installed, older than 0.9.3, or lacks a type, field or edge the contract names. The run makes the same check
+  is not installed, older than 0.9.4, or lacks a type, field or edge the contract names. The run makes the same check
   before it projects: on a failure the AWS data is still collected and written, and the run records
   `SSM_COMPLIANCE_PROJECTION_FAILED` as an error with the reason, also named in the run summary. A rejected projection
   batch is recorded the same way.
