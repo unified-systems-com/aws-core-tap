@@ -27,11 +27,14 @@ dynamic = ["version"]
 # so it installs beside 0.13 unchanged.
 # 0.13.1: computing_core's v0.7.1-floor release (computing-core-tap PR 126, tap#1760), the floor this plugin's own
 # v0.7.1-floor release follows.
+# 0.13.2: the first release with the host group (computing_core__host_group, MEMBER_OF_HOST_GROUP and the
+# aws-autoscaling-group / aws-tag conventions with key_dimensions.aws_tag_group_stable_id), which the host groups
+# action writes and imports at ready() (req-aws-core-host-group-action; SAV-2).
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
     "boto3==1.44.15",
     "botocore==1.44.15",
-    "computing-core-tap>=0.13.1,<0.14",
+    "computing-core-tap>=0.13.2,<0.14",
 ]
 
 [project.entry-points."tap.plugins"]
