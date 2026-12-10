@@ -68,6 +68,7 @@ v0 is intentionally scoped to the "meat and potatoes" AWS resources common to mo
 | req-aws-core-ssm-patch-state | [SSM Patch And Compliance State](#ssm-patch-and-compliance-state) | Implemented | Managed instances with their last patch operation as typed fields, the EC2 instance and baseline they link to, shared patch nodes reached by `REPORTS_PATCH` for the patches that need action only (Q147), compliance summaries and non-Patch items as nodes; no cap (aws-core-tap#281) |
 | req-aws-core-ssm-baselines | [SSM Patch Baselines, Defaults And Patch Groups](#ssm-patch-baselines-defaults-and-patch-groups) | Implemented | Every patch baseline, AWS's as one shared node per region keyed by its ARN under AWS's account, each account's default baseline per operating system and region, and patch groups with their baselines and member instances (aws-core-tap#281, Q139a option 2, Q139b) |
 | req-aws-core-ssm-compliance | [SSM Patch State In compliance_core](#ssm-patch-state-in-compliance_core) | Implemented | Behind its own off-by-default switch `ssm_compliance_findings`, the run's last step links each patch to compliance_core's vulnerability for every CVE it names (`RESOLVES_VULNERABILITY`) and writes a neutral finding per exposed (instance, CVE), carried by the instance, from the stored patch state (aws-core-tap#281, Q141a to c) |
+| req-aws-core-host-group-action | [Host Group Action](#host-group-action) | Implemented | One configurable action, `aws_core:host_groups`, fills computing_core's host groups from the grid: one per Auto Scaling group and one per declared EC2 tag `Key=Value` across every account, each holding the hosts its instances represent; each source declared, memberships no longer true removed on the next run (SAV-2 stackarmor-vdr-tap#61; George 2026-12-10, Q12 and Q15) |
 | req-aws-core-lambda-policy | [Lambda Resource Policy](#lambda-resource-policy) | Implemented | Each Lambda function's, alias's and published version's own resource-based policy (`lambda:GetPolicy`), stored raw and summarised: other accounts, services, wildcard, unconditioned; `PERMITS_ACCOUNT` to each other account; no policy kept apart from not read (aws-core-tap#290) |
 
 ### Plugin Scope
@@ -2974,3 +2975,110 @@ on each alias and published version, since each carries its own; an alias-scoped
 | req-aws-core-lambda-policy-3 | Summary Fields | Implemented | `resource_policy_account_ids`, `resource_policy_services`, `resource_policy_wildcard_principal`, `resource_policy_unconditioned` as stated above, over `Allow` statements only, partition-aware; an unreadable document gives no summary. Migration `0061_lambda_resource_policy`. | `::TestSummary` |
 | req-aws-core-lambda-policy-4 | No Policy Distinct From Not Read | Implemented | `ResourceNotFoundException` is `absent` through its reviewed outcome row and reads `[]`/`false` on every field; denied, errored or unreadable reads null on every field. | `::TestOutcomeRow`, `::TestFunctionReader` |
 | req-aws-core-lambda-policy-5 | Permits Account Edge | Implemented | `PERMITS_ACCOUNT__aws_core` runs from each of the three types to every other account its policy names, keyed as `TRUSTS_ACCOUNT`'s target is; its read is never `complete` for a policy that was not read. | `::TestPermitsAccountEdge` |
+
+### Host Group Action
+----
+RID: `req-aws-core-host-group-action`
+
+Status: `Implemented`
+
+computing_core has a generic host group (`computing_core__host_group`, keyed `(tap.computing.host_group_type,
+stable_id)`) and a membership edge `MEMBER_OF_HOST_GROUP__computing_core` (host -> host group, a reference). A host
+profile can describe a group, so a host launched into the group is scored from the group's profile on its first run
+(SAV-2, stackarmor-vdr-tap#61, V3). aws_core maps AWS onto that group with one configurable action,
+`aws_core:host_groups`. The collector writes no groups.
+
+#### Status Details
+
+Ruled by George on 2026-12-10 (stackarmor_vdr critical path, `handoffs/2026-12-10-stackarmor-vdr/RULING.md`, r6 and
+r7), verbatim:
+
+- "Q12: let's make it a configurable action in aws_core"
+- "Q15 recommendation 1, across accounts"
+
+Read by atc2 as: Q15a, ONE configurable aws_core action fills every host group from AWS, with each source declared in
+its configuration (for example `autoscaling_groups: true`, `tag_keys: [...]`), and nothing is mapped unless it is
+declared; Q15b, a tag group (`Key=Value`) is one group across all AWS accounts. The group types themselves
+(`aws-autoscaling-group`, `aws-tag`) are computing_core's conventions (`req-computing-core-host-group`); this
+requirement is the writer.
+
+#### Implementation
+
+- **The action.** `actions/host_groups.py`, `HostGroupsAction`, registered at `ready()` as `aws_core:host_groups`. It
+  reads the grid and writes the grid only: no secret (`NO_SECRETS`), no self-test (`NO_SELF_TEST`), no outbound call,
+  no file. It is configurable, so the plugin's bundle seeds no configuration and no schedule: an operator, or a boot
+  profile's `configurations` section, creates its configuration, and an operator schedules it
+  (`req-tap-cares-runconfig-seed-guard-2`, `req-tap-cares-action-schedule`). Run it after the EC2 and Auto Scaling
+  collection it reads. `DEADLINE` is 30 minutes; a run past it is closed `abandoned` and the next run repairs what it
+  left. George approved atc2 Q16 (30 minutes), 2026-12-10, RULING.md ("Q16 approved."); to be re-sized from a
+  measured run on the X1 proof stack.
+- **Configuration.** `CONFIG_SCHEMA` (`host_groups_action.schema.json`, version 1), both settings required and nothing
+  else allowed:
+  - `autoscaling_groups` (boolean): `true` maps every Auto Scaling group, `false` maps none;
+  - `tag_keys` (array of unique non-empty strings, may be empty): the EC2 tag keys that declare groups, matched exactly
+    (AWS tag keys are case-sensitive).
+
+  A configuration missing either setting, or naming another, is refused when it is saved. There is no default for
+  either: `false` and `[]` are the declarations that map nothing.
+- **Where a host comes from.** A membership's host is the one the instance represents,
+  `<aws_ec2_instance> REPRESENTS_HOST__aws_core <computing_core__host>` (SAV-3, aws-core-tap#340). An instance with no
+  such edge has no membership; the run counts it (`instances_without_host`) and a later run adds the membership once
+  the host is written. Its group is still made.
+- **Auto Scaling groups** (`autoscaling_groups: true`). One `aws-autoscaling-group` host group per
+  `aws_core__aws_autoscaling_auto_scaling_group` on the grid, whether it manages any instance or not: `stable_id` is
+  the group's `auto_scaling_group_arn`, `name` its own `name` (read from the ARN's `autoScalingGroupName/` part when
+  the node's is blank). A group whose ARN is missing or is not an Auto Scaling group ARN (computing_core's
+  `STABLE_ID_PATTERNS`) makes no host group and is reported (`AUTOSCALING_GROUP_UNKEYED`). Members are the hosts of
+  the instances the group manages, `<asg> MANAGES_EC2_INSTANCE__aws_core <aws_ec2_instance>`, which the collection
+  writes from the group's `Instances[].InstanceId`.
+- **Tag groups** (each key in `tag_keys`). One `aws-tag` host group per `Key=Value` an `aws_core__aws_ec2_instance`
+  carries in its collected `tags` (the flat `{key: value}` map, `req-aws-core-fields-4`) for a declared key. ONE group
+  across every AWS account: the account is never in the key, so `env=prod` in two accounts is one group (Q15b).
+  `stable_id` is `<Key>=<Value>` with `%` written `%25` and `=` written `%3D` in the KEY only, the value raw, built by
+  computing_core's `key_dimensions.aws_tag_group_stable_id` (`team=a` / `web` is `team%3Da=web`); `name` is
+  `<Key>=<Value>` as written (`team=a=web`). Members are the hosts of the instances carrying that pair. An empty
+  value is a value (`Key=`).
+- **Names.** A group's `name`, and the batch envelope's, is cut to the shorter of the host group's `name` column and
+  `Entity.name` (`clamp_to_fields`): a tag key and value together can run past 255 characters. `stable_id` is kept
+  whole.
+- **What it writes.** One GRIFT batch per run holding the difference between what the declared sources say and what
+  the grid holds: a group not yet on the grid is named by a batch ref with its natural key and found or created; a
+  group already held is not rewritten; a membership already held is left as it is; a new one is written; a held one
+  the sources no longer give is removed in the batch's `deletes` section, reason `dropped_from_observation`, carrying
+  the `entity_expected_version` read (`req-tap-cares-action-writes-5`). A run over an unchanged grid writes nothing.
+- **Stale memberships end on the next run** (SAV-2 V5). Core retires nothing on an action's behalf
+  (`req-tap-cares-action-writes-3`), and the action actor holds no `grid.reconcile`, so edge authority is not
+  available to it. The action removes by name what it no longer asserts: a host whose instance left its Auto Scaling
+  group, an instance whose declared tag was removed or changed value (it moves to the new value's group), a group no
+  longer on the grid, a key taken out of `tag_keys`, and every Auto Scaling group membership when `autoscaling_groups`
+  is turned off. A host or instance retired from the grid takes its edges with it.
+- **Group nodes are kept.** The action never removes a host group. A profile attaches to its group
+  (stackarmor_vdr's `PROFILES_HOST_GROUP`, SAV-2); removing a group while its Auto Scaling group is scaled to zero, or
+  while its instances are being replaced, would end the profile's edge, and the next host launched into it would be
+  scored with no profile. An empty group holds no membership, so nothing is scored from it. Removing a group that is
+  no longer wanted is an operator's delete. The platform supports either: an action may remove a node by naming it in
+  `deletes`; keeping them is this requirement's choice.
+- **What it owns** (atc2, 2026-12-10, Q-HG3, accepted). aws_core is the sole writer of the `aws-autoscaling-group`
+  and `aws-tag` host group types, and this action owns every membership into a group of either type, whoever is
+  recorded as having written it: no other component, in aws_core or elsewhere, writes those groups or their
+  memberships. The membership edge carries no properties, so it cannot be marked with the configuration that wrote it
+  (`req-tap-cares-action-writes`, "An action knows which persistent results are its own"); ownership is by group type.
+- **One configuration** (atc2, 2026-12-10, Q-HG2, accepted). One configuration declares both sources. Two would each
+  remove the other's memberships, so a run refuses (fails, writing nothing) while the action has more than one live
+  configuration, and its run record names this configuration and every other live one. Neither overlap within nor
+  across configurations is allowed.
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-aws-core-host-group-action-1 | Nothing Unless Declared | Implemented | Both settings are required and no other is allowed: a configuration missing either, naming another, or naming an empty key is refused at save. `autoscaling_groups: false` with `tag_keys: []` writes no group and no membership. | `tests/test_host_group_action.py::test_a_missing_or_unknown_setting_is_refused`, `::test_nothing_declared_writes_nothing` |
+| req-aws-core-host-group-action-2 | Auto Scaling Groups | Implemented | With `autoscaling_groups: true` each Auto Scaling group is one `aws-autoscaling-group` host group, `stable_id` its ARN and `name` its own name, holding the hosts of the instances it manages. | `::test_an_autoscaling_group_is_a_host_group_holding_the_hosts_of_its_instances` |
+| req-aws-core-host-group-action-3 | Tag Groups Across Accounts | Implemented | Each declared key's `Key=Value` is ONE `aws-tag` host group whatever account its instances are in; an undeclared key makes none. | `::test_a_tag_group_spans_accounts_as_one_group` |
+| req-aws-core-host-group-action-4 | The Tag Group's Key | Implemented | `stable_id` percent-encodes `%` and `=` in the key only, the value raw; `name` is `Key=Value` unencoded. | `::test_a_key_holding_equals_or_percent_is_encoded_in_the_id_and_written_as_is_in_the_name` |
+| req-aws-core-host-group-action-5 | Hosts Through REPRESENTS_HOST | Implemented | A membership's host is the instance's `REPRESENTS_HOST__aws_core` target; an instance with none has no membership and is counted, and its group is still made. | `::test_an_instance_with_no_host_yet_makes_its_group_and_no_membership`, `::test_an_autoscaling_group_is_a_host_group_holding_the_hosts_of_its_instances` |
+| req-aws-core-host-group-action-6 | Stale Memberships End | Implemented | On the next run no membership remains that the declared sources no longer give: a removed or changed tag, a host that left its Auto Scaling group, a key taken out of `tag_keys`, `autoscaling_groups` turned off (SAV-2 V5). | `::test_a_removed_or_changed_tag_and_a_host_leaving_its_group_end_the_membership_on_the_next_run`, `::test_a_source_turned_off_or_a_key_taken_out_ends_its_memberships` |
+| req-aws-core-host-group-action-7 | The Difference, Conditionally | Implemented | A run writes only the difference; each removal carries the version read; a second run over an unchanged grid changes no group or membership. | `::test_a_second_run_over_an_unchanged_grid_changes_nothing`, `::test_a_removed_or_changed_tag_and_a_host_leaving_its_group_end_the_membership_on_the_next_run` |
+| req-aws-core-host-group-action-8 | Group Nodes Kept | Implemented | A host group left with no members is not removed by the action. | `::test_a_removed_or_changed_tag_and_a_host_leaving_its_group_end_the_membership_on_the_next_run` |
+| req-aws-core-host-group-action-9 | One Configuration | Implemented | A run fails, writing nothing, while the action has more than one live configuration; its failure names both configurations. atc2, 2026-12-10, Q-HG2. | `::test_a_run_refuses_while_the_action_has_a_second_configuration` |
+| req-aws-core-host-group-action-10 | The Collector Writes No Groups | Implemented | The boto3 collector writes no host group and no membership; only the action does. | `::test_the_collector_writes_no_host_group` |

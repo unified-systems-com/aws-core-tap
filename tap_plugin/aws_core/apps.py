@@ -42,3 +42,21 @@ class AwsCoreConfig(TapPluginConfig):
                 "configuration blob is persisted."
             ),
         )
+
+        # The host groups action (req-aws-core-host-group-action): configurable, so an operator or a boot profile
+        # creates its one configuration; the bundle seeds none (req-tap-cares-runconfig-seed-guard-2).
+        from tap_cares.registry import register_action
+        from tap_plugin.aws_core.actions.host_groups import ACTION_KEY, HostGroupsAction
+
+        register_action(
+            ACTION_KEY,
+            HostGroupsAction,
+            scope="aws_core",
+            name="AWS host groups",
+            description=(
+                "Fills computing_core's host groups from what aws_core collected: one group per Auto Scaling group "
+                "and one per declared EC2 tag Key=Value (across every account), each holding the hosts of its "
+                "instances. Each source is declared in the configuration; memberships no longer true end on the "
+                "next run. Reads and writes the grid only."
+            ),
+        )
