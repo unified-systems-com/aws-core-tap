@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.6](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.5...v0.10.6) (2026-12-10)
+
+
+### Features
+
+* REPRESENTS_HOST from the EC2 collection; Inspector/SSM findings FOUND_ON their host (SAV-3) ([0dd2362](https://github.com/unified-systems-com/aws-core-tap/commit/0dd23627c7b5cf1eb5ec8d0d3c742b46ff384179))
+* REPRESENTS_HOST from the EC2 collection; Inspector/SSM findings FOUND_ON their host (SAV-3) ([436e8a8](https://github.com/unified-systems-com/aws-core-tap/commit/436e8a896ddcce3a0614190180baef88657447f8))
+
+
+### Bug Fixes
+
+* require compliance_core 0.9.4, the first release with FOUND_ON_COMPLIANCE_TARGET (SAV-3) ([3ca1a1d](https://github.com/unified-systems-com/aws-core-tap/commit/3ca1a1d98ff3c3729d2253bd0d0fdc308b048dcb))
+
 ## [0.10.5](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.4...v0.10.5) (2026-12-08)
 
 
