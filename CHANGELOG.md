@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.9](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.8...v0.10.9) (2026-12-11)
+
+
+### Bug Fixes
+
+* boot CI on computing_core v0.14.1 ([b70293f](https://github.com/unified-systems-com/aws-core-tap/commit/b70293fcde265e85ad4e2d7a546c357dfaa0188b))
+* boot CI on computing_core v0.14.1 ([aef3a57](https://github.com/unified-systems-com/aws-core-tap/commit/aef3a57b4f229004bcbfce20d1ad7524cc855a14))
+
 ## [0.10.8](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.7...v0.10.8) (2026-12-11)
 
 
