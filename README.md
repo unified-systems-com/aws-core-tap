@@ -18,11 +18,13 @@ dependency travels with the package. `tap_cares` (in TAP core) owns the
 collector runtime, run records, secret mechanics, and the GRIFT import
 boundary; everything AWS-specific lives here.
 
-> **⚠️ The collector is additive-only.** Deletion/reaping has not been built:
-> a run only creates and upserts. A resource deleted in AWS **stays on the
-> grid** — absence from a run never deletes or tombstones a node or edge, so
-> the grid reflects everything ever observed, not the account's current state.
-> Supporting deletion is the first roadmap item below.
+> **⚠️ Out of the box the collector is additive-only.** Reaping is built but
+> **off by default**. Until an operator arms it, a run only creates and upserts,
+> and a resource deleted in AWS **stays on the grid**. Once armed, it covers
+> only the types listed under [Deletion (reconciliation)](#deletion-reconciliation)
+> below. Every other collected type stays additive-only either way. Treat
+> arming as **experimental**: it has not been proven end to end on a live
+> account, and core has no bulk-absence circuit breaker yet.
 
 ## The collector
 
@@ -63,8 +65,106 @@ summary. Supporting behavior:
   unreachable STS) fail the run.
 - **Identity** is the natural key: nodes and edges are sent by ref and
   natural key, core assigns their ids and finds them again, so re-runs update
-  in place and a resource deleted on the grid returns as a new row. **Additive-only** (see the warning above): no deletion, reaping, or
-  implied-absence semantics exist yet (v0 non-goal).
+  in place and a resource deleted on the grid returns as a new row. Absence
+  from a run is never read as deletion on its own. Retirement is a separate,
+  operator-armed step; see [Deletion (reconciliation)](#deletion-reconciliation).
+
+### Deletion (reconciliation)
+
+The collector never deletes anything. Core enforces that: a test fails if any
+collector module calls a delete verb (`req-grid-reconcile-verb-1`). Retirement is
+core's `reconcile` verb (`tap_grid`, `specs/spec-grid-reconcile.md` in tap). It runs
+as the final phase of a collector run, from three things aws_core supplies:
+
+- **Completeness surfaces.** For each parent and listing, the collector records whether
+  it read the listing to the end, in one region and under the run's own credential:
+  `complete`, or incomplete with a reason. A failed call, a denial, a truncated page or a
+  narrowed region scope is never recorded as complete. This is
+  `collectors/boto3_collector/containment.py` and the custom readers.
+- **Containment edges.** Each listing maps to a parent → child edge type, so a child the
+  grid holds under a parent, which that parent's complete listing did not name, becomes a
+  retirement *candidate* (`tap_grid.candidates.derive_candidates`). There is one edge type
+  per listing. That keeps a complete VPC listing from making instances candidates, as
+  `regional.py` explains.
+- **Falsifiers.** `falsifiers.py` has one class per reconcilable type, registered in
+  `tap-plugin.toml` `[falsifiers]` (48 rows). Each asks AWS about the candidate directly
+  and compares identity and owning account, never the bare HTTP status. The verdicts
+  are:
+  - `PRESENT_AT_PROBE`: still there, so it is kept.
+  - `REIDENTIFIED` or `RELOCATED`.
+  - `DROPPED_FROM_OBSERVATION`: gone, so it is retired.
+  - `UNDETERMINED` with a reason. `scope_unknown` means this credential cannot speak for
+    the candidate: another account owns it, a RAM share, or an AWS-managed resource. A
+    region sweep can find a resource but never retire one. The budget can also run out.
+
+  Only `DROPPED_FROM_OBSERVATION` retires anything. Retirement tombstones the grid row
+  with its reason and cascades to what it contains. It never touches the AWS resource,
+  and the collector credential stays read-only.
+
+**Types that can be retired, once armed.** A type can be retired only when a complete
+surface and a registered falsifier cover it:
+
+- **Manifest types (13 entries with a `containment` block):**
+  - VPC, subnet, EC2 instance and security group, per account-region footprint
+    (`regional.py`, `req-aws-core-regional-containment`).
+  - IAM role, user, customer-managed policy, group, instance profile, OIDC provider, SAML
+    provider and server certificate, and S3 bucket, per account
+    (`req-aws-core-reconcile-containment`).
+- **IAM credentials:** access keys, SSH public keys, signing certificates and
+  service-specific credentials, per user (`iam_credentials.py`, aws-core-tap#282).
+- **Organizations:**
+  - OUs and member accounts (`organizations.py`).
+  - Delegated administrators, customer-managed SCPs and other organization policies,
+    policy statements and tag-policy rules (`req-aws-core-organizations-completeness`).
+- **Landing zone:**
+  - Control Tower landing zone, enabled controls and baselines.
+  - Identity Center instance, permission sets, groups and account assignments.
+  - Config recorders, delivery channels and aggregators, and GuardDuty detectors,
+    Security Hub hubs and Access Analyzer analyzers (`landing_zone.py`).
+- **ECS:** tasks and containers, per cluster and per task (`ecs.py`, aws-core-tap#216). A
+  stopped task stays recorded while ECS lists it and is retired after that.
+- **Route 53:** record sets, per hosted zone (`route53_records.py`, aws-core-tap#220).
+
+GuardDuty, Security Hub, Access Analyzer and Inspector findings, and Config rules and
+conformance packs, also have falsifiers. Their surfaces are filtered and capped, so they are
+never complete and never produce a candidate.
+
+**Armed vs not armed.** Authority belongs to the **collector**, not to a type, and it
+defaults to **off**. With it off, the run still derives and records its candidates on the
+run's batch, but it asks no falsifier and retires nothing, and its record says
+`authority: "off"`. This is what the `tap-plugin.toml` comments mean by "Registered, not
+armed". The switch is all-or-nothing: arming `aws_core:boto3` arms every type in the list
+above together. Core has not built per-type authority yet; it is backlogged in
+`req-grid-reconcile-verb`.
+
+**Turning it on.** Arming is experimental. Nothing has yet shown, on a live account, that
+it retires only what is gone (`req-aws-core-livevalidation-lifecycle` is Proposed). Core
+also has no bulk-absence circuit breaker yet (`req-grid-reconcile-breaker` is Backlog), so
+the budget is the only bound on how much one run can retire.
+
+An operator who holds the `cares.arm_reconcile` capability runs:
+
+```bash
+manage.py arm_reconcile aws_core:boto3 --on --as <username>    # optional: --budget N
+manage.py arm_reconcile aws_core:boto3 --off --as <username>   # back to additive-only
+```
+
+The switch is audited: it records the operator, the before and after values, and the
+time on a batch of its own. Arming takes effect from the next run. The budget is the
+largest number of candidates one run hands to falsifiers. Without `--budget`, the core
+collector default applies, which is 100 (aws_core does not override it). Candidates past
+the budget are recorded `UNDETERMINED(budget)` and stay on the grid. If a later run
+derives them again, it judges them then.
+
+**Edges.** The edge readers also state *edge authority*: for an edge type at an anchor,
+"these are all of them" (`authority.py`, `req-aws-collector-edge-authority`). Core's
+handling of that is still a dry run (`req-grid-reconcile-edge-authority`, In
+Development). It records the stale edges it *would* remove and removes none. A stale edge
+between two live nodes therefore stays on the grid.
+
+**Narrowing scope retires nothing.** Dropping a region or a selection from the run
+configuration never retires what falls outside it. `retire_within_selection` is refused
+until core honours it (`req-aws-collector-selection-13`, tap#1156).
 
 ### Credentials
 
@@ -228,20 +328,30 @@ and edges are declarable as manifest data, so adding a service is usually a
 
 ## Roadmap
 
-1. **Support deletion.** Close the additive-only gap. The JUDGING layer exists
-   (`req-aws-core-reconcile-falsifiers`, Implemented — `tap-plugin.toml`'s `[falsifiers]`
-   table, `falsifiers.py`'s `_AwsFalsifier` base, four falsifiers: `SubnetFalsifier`,
-   `VpcFalsifier`, `Ec2InstanceFalsifier`, `SecurityGroupFalsifier`): given a retirement
-   candidate, a falsifier probes AWS directly and returns a verdict, the same mechanism
-   `tap-plugin-github-core` ships (github-core#151). The FEEDING half now exists too, for
-   those same four types (`req-aws-core-regional-containment`, Implemented —
-   `aws_core__aws_account_region`, one `HOSTS_*` containment edge per type, per-region
-   completeness surfaces): `boto3_collector` produces real completeness statements for VPC,
-   subnet, EC2 instance and security group, so `tap_grid.candidates.derive_candidates` can
-   derive real candidates for all four from a live collector run. Every other collected type
-   still records no completeness statement — the remaining regional types are named in
-   `regional.py`'s `NOT_YET_WIRED`, each blocked on pairing a new containment row with a new
-   falsifier together.
+1. **Widen deletion.** What is built is described under
+   [Deletion (reconciliation)](#deletion-reconciliation). Still missing:
+   - **Most collected types have no completeness surface.** The manifest has 910 entries,
+     and 13 of them declare `containment`. The rest are additive-only even when armed.
+     - The next regional types are listed in `regional.py`'s `NOT_YET_WIRED`: route table,
+       internet gateway, NAT gateway, network ACL, Elastic IP, VPC endpoint, EBS volume and
+       RDS instance.
+     - Each needs a containment row and a falsifier, added together.
+   - **No generic manifest-driven falsifier.** A new type still needs its own class.
+     Two prototypes were closed unmerged: a per-entry `probe` block (aws-core-tap#165) and
+     AWS Config deletion history (aws-core-tap#167).
+   - **No live end-to-end proof is on record.** Nothing yet shows, against a real account,
+     that a resource deleted in AWS is retired after the next armed run, with negative
+     controls. That requirement is `req-aws-core-livevalidation-lifecycle`, still Proposed.
+   - **Core safeguards are backlogged:**
+     - per-type authority (`req-grid-reconcile-verb`);
+     - the bulk-absence circuit breaker (`req-grid-reconcile-breaker`);
+     - rendering retired, not-seen and not-observable as three distinct states
+       (`req-grid-reconcile-absence-states`);
+     - applying edge-authority proposals.
+
+   Tracking: aws-core-tap#4 covers deletion reconcile in the collector, which is the
+   default additive-only behaviour. EPIC aws-core-tap#15 covers containment-based
+   falsification.
 2. **Add more supported AWS types.** First, manifest entries for the 27
    modeled-but-not-collected types (usually pure manifest work — no new code);
    then models for unmodeled services per the ARN heuristic, following the
