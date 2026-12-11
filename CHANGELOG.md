@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.8](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.7...v0.10.8) (2026-12-11)
+
+
+### Features
+
+* ASG host groups from the instance's aws:autoscaling:groupName tag, keyed account:region:name; aws_core owns its AWS key conventions ([4306d5f](https://github.com/unified-systems-com/aws-core-tap/commit/4306d5f1d297e4114169f6f1d7699d1672a948b2))
+* host groups from an instance's own aws:autoscaling:groupName tag, keyed account:region:name ([08182fa](https://github.com/unified-systems-com/aws-core-tap/commit/08182fa8db7a7f9e4825a3e309de599ed0da362f))
+
+
+### Bug Fixes
+
+* aws_core owns its AWS host and group key conventions (Q25) ([4b822ca](https://github.com/unified-systems-com/aws-core-tap/commit/4b822ca2fcb36505ec57e1381247b19d7bf11d01))
+
 ## [0.10.7](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.6...v0.10.7) (2026-12-10)
 
 
