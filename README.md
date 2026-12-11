@@ -22,7 +22,9 @@ boundary; everything AWS-specific lives here.
 > **off by default**. Until an operator arms it, a run only creates and upserts,
 > and a resource deleted in AWS **stays on the grid**. Once armed, it covers
 > only the types listed under [Deletion (reconciliation)](#deletion-reconciliation)
-> below. Every other collected type stays additive-only either way.
+> below. Every other collected type stays additive-only either way. Treat
+> arming as **experimental**: it has not been proven end to end on a live
+> account, and core has no bulk-absence circuit breaker yet.
 
 ## The collector
 
@@ -135,7 +137,12 @@ armed". The switch is all-or-nothing: arming `aws_core:boto3` arms every type in
 above together. Core has not built per-type authority yet; it is backlogged in
 `req-grid-reconcile-verb`.
 
-**Turning it on.** An operator who holds the `cares.arm_reconcile` capability runs:
+**Turning it on.** Arming is experimental. Nothing has yet shown, on a live account, that
+it retires only what is gone (`req-aws-core-livevalidation-lifecycle` is Proposed). Core
+also has no bulk-absence circuit breaker yet (`req-grid-reconcile-breaker` is Backlog), so
+the budget is the only bound on how much one run can retire.
+
+An operator who holds the `cares.arm_reconcile` capability runs:
 
 ```bash
 manage.py arm_reconcile aws_core:boto3 --on --as <username>    # optional: --budget N
