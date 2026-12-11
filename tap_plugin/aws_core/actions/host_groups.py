@@ -3,9 +3,13 @@
 One configurable action maps AWS onto computing_core's generic host group. Each source is declared in its
 configuration, and nothing is mapped unless it is declared:
 
-- ``autoscaling_groups: true`` makes one ``aws-autoscaling-group`` host group per Auto Scaling group on the grid
-  (``stable_id`` the group's ARN, ``name`` its own name), and a membership for each instance the group manages
-  (``MANAGES_EC2_INSTANCE__aws_core``);
+- ``autoscaling_groups: true`` makes one ``aws-autoscaling-group`` host group per Auto Scaling group, keyed
+  ``<account>:<region>:<name>`` (computing_core's ``aws_autoscaling_group_stable_id``; ``name`` the group's own
+  name), from two sources that name the same group: an Auto Scaling group aws_core collected (its ARN gives the
+  account, region and name) with a membership for each instance it manages (``MANAGES_EC2_INSTANCE__aws_core``), and
+  an EC2 instance's own ``aws:autoscaling:groupName`` tag, read with the instance's own account and region
+  (its ``aws.account`` and ``aws.region`` dimensions). An instance in both is one membership of one group. An
+  instance whose account or region cannot be read joins no group from its tag and is counted, never guessed;
 - each key in ``tag_keys`` makes one ``aws-tag`` host group per value an EC2 instance carries for it, ONE group across
   every AWS account (``stable_id`` ``<encoded Key>=<Value>``, ``name`` ``<Key>=<Value>``), and a membership for each
   instance carrying that pair.
@@ -38,7 +42,13 @@ its failure names both.
 It reads the grid and writes the grid only: no secret, no outbound call, no file.
 
 Ruled by George, 2026-12-10 (stackarmor_vdr critical path, handoffs/2026-12-10-stackarmor-vdr/RULING.md):
-"Q12: let's make it a configurable action in aws_core" and "Q15 recommendation 1, across accounts".
+"Q12: let's make it a configurable action in aws_core" and "Q15 recommendation 1, across accounts". The instance tag
+as a second source, and the re-key: George, verbatim, "20: yes - aws:autoscaling:groupName, b re-key, c one setting"
+(aws-core-tap#347). He chose option a of atc2 Q20 ("the source is the ``aws:autoscaling:groupName`` tag on each EC2
+instance"), option b ("re-key ASG groups by ``<account>:<region>:<name>`` so the tag and a collected ASG are one
+group") and option c ("one setting covering both sources (``autoscaling_groups: true`` means collected membership or
+the instance tag)"); the quoted option text is atc2's. A group keyed by its ARN under v0.10.7 is re-keyed, not
+migrated: it keeps no membership after the next run, and is kept as an empty node.
 
 Spec: specs/spec-aws-core-v0.md (req-aws-core-host-group-action); SAV-2 stackarmor-vdr-tap#61.
 """
@@ -57,6 +67,7 @@ from tap_plugin.computing_core.key_dimensions import (
     AWS_AUTOSCALING_GROUP,
     AWS_TAG,
     HOST_GROUP_TYPE,
+    aws_autoscaling_group_stable_id,
     aws_tag_group_stable_id,
 )
 
@@ -78,12 +89,25 @@ BATCH_SOURCE = "plugins.aws_core.actions.host_groups"
 #: Report call-site tokens (4 hex, the run report's diagnostic site).
 _SITE_INSTANCE_WITHOUT_HOST = "0b40"
 _SITE_AUTOSCALING_GROUP_UNKEYED = "affc"
+_SITE_AUTOSCALING_TAG_UNKEYED = "5e17"
 _SITE_MORE_THAN_ONE_CONFIGURATION = "acd3"
 #: Why a membership is removed: the grid no longer says the host is in the group (tap_grid DELETE_REASONS).
 REMOVAL_REASON = "dropped_from_observation"
 
-#: An Auto Scaling group's own name, read from its ARN when the node's ``name`` is blank.
-_ASG_NAME_IN_ARN = re.compile(r"(?s):autoScalingGroupName/(.+)\Z")
+#: The tag AWS itself puts on every instance an Auto Scaling group launches: the group's name.
+AUTOSCALING_GROUP_NAME_TAG = "aws:autoscaling:groupName"
+#: The instance dimensions the collector stamps with the account that owns it and the region it was listed in.
+ACCOUNT_DIMENSION = "aws.account"
+REGION_DIMENSION = "aws.region"
+
+#: An Auto Scaling group's ARN, as AWS documents it, naming its region, account and name:
+#: ``arn:<partition>:autoscaling:<region>:<account>:autoScalingGroup:<uuid>:autoScalingGroupName/<name>``. The name may
+#: hold any character AWS allows, so it is any non-empty text, matched across line breaks.
+_ASG_ARN = re.compile(
+    r"(?s)arn:aws[a-z-]*:autoscaling:(?P<region>[a-z0-9-]+):(?P<account>[0-9]{12}):autoScalingGroup:"
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    r":autoScalingGroupName/(?P<name>.+)"
+)
 
 SCHEMA_ID = "https://unified-systems-com.github.io/aws-core-tap/schemas/host_groups_action.schema.json"
 
@@ -102,8 +126,9 @@ CONFIG_SCHEMA: dict[str, Any] = {
         "autoscaling_groups": {
             "title": "Auto Scaling groups",
             "description": (
-                "true: one aws-autoscaling-group host group per Auto Scaling group, holding the hosts of the instances "
-                "it manages. false: none, and any such membership is ended on the next run."
+                "true: one aws-autoscaling-group host group per Auto Scaling group, keyed account:region:name, "
+                "holding the hosts of the instances it manages or that carry its aws:autoscaling:groupName tag. "
+                "false: none, and any such membership is ended on the next run."
             ),
             "type": "boolean",
         },
@@ -150,6 +175,9 @@ class Plan:
     instances_without_host: set[str] = field(default_factory=set)
     #: Auto Scaling groups skipped because their ARN is missing or not an Auto Scaling group ARN.
     unkeyed_autoscaling_groups: set[str] = field(default_factory=set)
+    #: Instances carrying ``aws:autoscaling:groupName`` whose account or region cannot be read, so join no group from
+    #: the tag (never guessed).
+    unkeyed_autoscaling_tag_instances: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -232,6 +260,7 @@ class HostGroupsAction(ActionBase):
             ("memberships_added", written["memberships_added"]),
             ("memberships_ended", written["memberships_ended"]),
             ("instances_without_host", len(plan.instances_without_host)),
+            ("autoscaling_tag_instances_unkeyed", len(plan.unkeyed_autoscaling_tag_instances)),
         ):
             ctx.report.count(label, value)
         if plan.instances_without_host:
@@ -248,6 +277,14 @@ class HostGroupsAction(ActionBase):
                 f"{len(plan.unkeyed_autoscaling_groups)} Auto Scaling group(s) carry no Auto Scaling group ARN, so "
                 "make no host group.",
                 message_data={"entity_ids": sorted(plan.unkeyed_autoscaling_groups)},
+            )
+        if plan.unkeyed_autoscaling_tag_instances:
+            ctx.report.warn(
+                _SITE_AUTOSCALING_TAG_UNKEYED,
+                "AUTOSCALING_TAG_UNKEYED",
+                f"{len(plan.unkeyed_autoscaling_tag_instances)} EC2 instance(s) carry {AUTOSCALING_GROUP_NAME_TAG} but "
+                "their account or region cannot be read, so join no Auto Scaling host group from the tag.",
+                message_data={"entity_ids": sorted(plan.unkeyed_autoscaling_tag_instances)},
             )
         ctx.report.scope_done(scope, "complete")
         ctx.report.set_summary(
@@ -306,12 +343,39 @@ def hosts_by_instance() -> tuple[dict[str, set[str]], dict[str, dict[str, Any]]]
     return hosts, instances
 
 
-def _asg_name(node: Mapping[str, Any], arn: str) -> str:
-    name = str((node.get("data") or {}).get("name") or "")
-    if name:
-        return name
-    match = _ASG_NAME_IN_ARN.search(arn)
-    return match.group(1) if match else arn
+def autoscaling_group_from_arn(arn: str) -> Group | None:
+    """The ``aws-autoscaling-group`` host group an Auto Scaling group's ARN names, or None for anything else."""
+    match = _ASG_ARN.fullmatch(arn)
+    if match is None:
+        return None
+    return _autoscaling_group(match["account"], match["region"], match["name"])
+
+
+def autoscaling_group_from_tag(node: Mapping[str, Any]) -> tuple[Group | None, bool]:
+    """``(group, tagged)`` for an EC2 instance node: the group its ``aws:autoscaling:groupName`` tag names, read with
+    the instance's own account and region, and whether it carries the tag at all.
+
+    A tagged instance whose ``aws.account`` or ``aws.region`` is missing or not an account id and region code gives
+    ``(None, True)``: no group, and the caller counts it. Nothing is guessed.
+    """
+    tags = (node.get("data") or {}).get("tags") or {}
+    name = tags.get(AUTOSCALING_GROUP_NAME_TAG) if isinstance(tags, Mapping) else None
+    if not isinstance(name, str) or not name:
+        return None, False
+    dimensions = node.get("dimensions") or {}
+    account = dimensions.get(ACCOUNT_DIMENSION)
+    region = dimensions.get(REGION_DIMENSION)
+    if not isinstance(account, str) or not isinstance(region, str):
+        return None, True
+    return _autoscaling_group(account, region, name), True
+
+
+def _autoscaling_group(account: str, region: str, name: str) -> Group | None:
+    try:
+        stable_id = aws_autoscaling_group_stable_id(account, region, name)
+    except ValueError:
+        return None
+    return Group(AWS_AUTOSCALING_GROUP, stable_id, _clamped_name(name))
 
 
 def _clamped_name(text: str) -> str:
@@ -324,8 +388,6 @@ def _clamped_name(text: str) -> str:
 
 def plan_from_grid(*, autoscaling_groups: bool, tag_keys: Iterable[str]) -> Plan:
     """The groups and memberships the declared sources say should exist, read from the grid now."""
-    from tap_plugin.computing_core.models.host_group import STABLE_ID_PATTERNS
-
     plan = Plan()
     keys = list(tag_keys)
     if not autoscaling_groups and not keys:
@@ -347,12 +409,10 @@ def plan_from_grid(*, autoscaling_groups: bool, tag_keys: Iterable[str]) -> Plan
             _read(f"MATCH (a:{AUTO_SCALING_GROUP}) RETURN a"), AUTO_SCALING_GROUP
         ).items():
             arn = str((node.get("data") or {}).get("auto_scaling_group_arn") or "")
-            if not re.fullmatch(STABLE_ID_PATTERNS[AWS_AUTOSCALING_GROUP], arn):
+            group = autoscaling_group_from_arn(arn)
+            if group is None:
                 plan.unkeyed_autoscaling_groups.add(asg_id)
                 continue
-            group = Group(
-                AWS_AUTOSCALING_GROUP, arn, _clamped_name(_asg_name(node, arn))
-            )
             groups[asg_id] = group
             plan.groups.setdefault(group.key, group)
         managed = _read(
@@ -363,6 +423,13 @@ def plan_from_grid(*, autoscaling_groups: bool, tag_keys: Iterable[str]) -> Plan
             group = groups.get(data["from_entity_id"])
             if group is not None:
                 join(data["to_entity_id"], group)
+        # The second source: the instance's own aws:autoscaling:groupName tag names the same group (atc2 Q20a, b).
+        for instance_id, node in instances.items():
+            group, tagged = autoscaling_group_from_tag(node)
+            if group is not None:
+                join(instance_id, group)
+            elif tagged:
+                plan.unkeyed_autoscaling_tag_instances.add(instance_id)
 
     for instance_id, node in instances.items():
         tags = (node.get("data") or {}).get("tags") or {}

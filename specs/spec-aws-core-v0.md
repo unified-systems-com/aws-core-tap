@@ -2995,6 +2995,11 @@ r7), verbatim:
 
 - "Q12: let's make it a configurable action in aws_core"
 - "Q15 recommendation 1, across accounts"
+- "20: yes - aws:autoscaling:groupName, b re-key, c one setting" (aws-core-tap#347). George chose option a of atc2 Q20
+  ("the source is the `aws:autoscaling:groupName` tag on each EC2 instance"), option b ("re-key ASG groups by
+  `<account>:<region>:<name>` so the tag and a collected ASG are one group") and option c ("one setting covering both
+  sources (`autoscaling_groups: true` means collected membership or the instance tag)"). The quoted option text is
+  atc2's, not George's.
 
 Read by atc2 as: Q15a, ONE configurable aws_core action fills every host group from AWS, with each source declared in
 its configuration (for example `autoscaling_groups: true`, `tag_keys: [...]`), and nothing is mapped unless it is
@@ -3024,13 +3029,30 @@ requirement is the writer.
   `<aws_ec2_instance> REPRESENTS_HOST__aws_core <computing_core__host>` (SAV-3, aws-core-tap#340). An instance with no
   such edge has no membership; the run counts it (`instances_without_host`) and a later run adds the membership once
   the host is written. Its group is still made.
-- **Auto Scaling groups** (`autoscaling_groups: true`). One `aws-autoscaling-group` host group per
-  `aws_core__aws_autoscaling_auto_scaling_group` on the grid, whether it manages any instance or not: `stable_id` is
-  the group's `auto_scaling_group_arn`, `name` its own `name` (read from the ARN's `autoScalingGroupName/` part when
-  the node's is blank). A group whose ARN is missing or is not an Auto Scaling group ARN (computing_core's
-  `STABLE_ID_PATTERNS`) makes no host group and is reported (`AUTOSCALING_GROUP_UNKEYED`). Members are the hosts of
-  the instances the group manages, `<asg> MANAGES_EC2_INSTANCE__aws_core <aws_ec2_instance>`, which the collection
-  writes from the group's `Instances[].InstanceId`.
+- **Auto Scaling groups** (`autoscaling_groups: true`). One `aws-autoscaling-group` host group per Auto Scaling group,
+  keyed `<account>:<region>:<name>` by computing_core's `key_dimensions.aws_autoscaling_group_stable_id`
+  (`req-computing-core-host-group-5`); `name` is the group's own name. AWS makes a group name unique within one account
+  and region, so two sources name the same group, and one setting covers both (Q20c):
+  - **(a) a collected Auto Scaling group.** Every `aws_core__aws_autoscaling_auto_scaling_group` on the grid makes its
+    group, whether it manages any instance or not; the account, region and name are read from its
+    `auto_scaling_group_arn`. A group whose ARN is missing or is not an Auto Scaling group ARN makes no host group and
+    is reported (`AUTOSCALING_GROUP_UNKEYED`). Members are the hosts of the instances it manages,
+    `<asg> MANAGES_EC2_INSTANCE__aws_core <aws_ec2_instance>`, which the collection writes from the group's
+    `Instances[].InstanceId`.
+  - **(b) the instance's own tag.** An `aws_core__aws_ec2_instance` whose collected `tags` hold
+    `aws:autoscaling:groupName = <name>` (AWS puts it on every instance a group launches) is a member of
+    `<account>:<region>:<name>`, the account and region read from the instance's own `aws.account` and `aws.region`
+    dimensions, which the collection stamps. This needs no Auto Scaling group collection, so a run whose scope or role
+    leaves Auto Scaling out still makes the group.
+
+  An instance both sources name is one membership of one group. A tagged instance whose `aws.account` is missing or is
+  not a 12-digit account id, or whose `aws.region` is missing or is not a region code, joins no group from its tag:
+  nothing is guessed. The run counts it (`autoscaling_tag_instances_unkeyed`) and names it in a warning
+  (`AUTOSCALING_TAG_UNKEYED`, `message_data.entity_ids`). A membership ends only when neither source still gives it.
+- **Re-keyed, not migrated.** A group keyed by its ARN under v0.10.7 is not rewritten (pre-users: the grid is reloaded
+  rather than migrated, ruled 2026-11-13). It is still an `aws-autoscaling-group` group this action owns, so on the
+  next run its memberships end, the host joins the `<account>:<region>:<name>` group, and the old node is kept empty
+  (`-8`). A profile on the old node must be re-pointed by the operator.
 - **Tag groups** (each key in `tag_keys`). One `aws-tag` host group per `Key=Value` an `aws_core__aws_ec2_instance`
   carries in its collected `tags` (the flat `{key: value}` map, `req-aws-core-fields-4`) for a declared key. ONE group
   across every AWS account: the account is never in the key, so `env=prod` in two accounts is one group (Q15b).
@@ -3049,7 +3071,7 @@ requirement is the writer.
 - **Stale memberships end on the next run** (SAV-2 V5). Core retires nothing on an action's behalf
   (`req-tap-cares-action-writes-3`), and the action actor holds no `grid.reconcile`, so edge authority is not
   available to it. The action removes by name what it no longer asserts: a host whose instance left its Auto Scaling
-  group, an instance whose declared tag was removed or changed value (it moves to the new value's group), a group no
+  group and no longer carries its `aws:autoscaling:groupName` tag, an instance whose declared tag was removed or changed value (it moves to the new value's group), a group no
   longer on the grid, a key taken out of `tag_keys`, and every Auto Scaling group membership when `autoscaling_groups`
   is turned off. A host or instance retired from the grid takes its edges with it.
 - **Group nodes are kept.** The action never removes a host group. A profile attaches to its group
@@ -3073,7 +3095,7 @@ requirement is the writer.
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
 | req-aws-core-host-group-action-1 | Nothing Unless Declared | Implemented | Both settings are required and no other is allowed: a configuration missing either, naming another, or naming an empty key is refused at save. `autoscaling_groups: false` with `tag_keys: []` writes no group and no membership. | `tests/test_host_group_action.py::test_a_missing_or_unknown_setting_is_refused`, `::test_nothing_declared_writes_nothing` |
-| req-aws-core-host-group-action-2 | Auto Scaling Groups | Implemented | With `autoscaling_groups: true` each Auto Scaling group is one `aws-autoscaling-group` host group, `stable_id` its ARN and `name` its own name, holding the hosts of the instances it manages. | `::test_an_autoscaling_group_is_a_host_group_holding_the_hosts_of_its_instances` |
+| req-aws-core-host-group-action-2 | Auto Scaling Groups | Implemented | With `autoscaling_groups: true` each collected Auto Scaling group is one `aws-autoscaling-group` host group, `stable_id` `<account>:<region>:<name>` read from its ARN and `name` its own name, holding the hosts of the instances it manages. | `::test_an_autoscaling_group_is_a_host_group_holding_the_hosts_of_its_instances` |
 | req-aws-core-host-group-action-3 | Tag Groups Across Accounts | Implemented | Each declared key's `Key=Value` is ONE `aws-tag` host group whatever account its instances are in; an undeclared key makes none. | `::test_a_tag_group_spans_accounts_as_one_group` |
 | req-aws-core-host-group-action-4 | The Tag Group's Key | Implemented | `stable_id` percent-encodes `%` and `=` in the key only, the value raw; `name` is `Key=Value` unencoded. | `::test_a_key_holding_equals_or_percent_is_encoded_in_the_id_and_written_as_is_in_the_name` |
 | req-aws-core-host-group-action-5 | Hosts Through REPRESENTS_HOST | Implemented | A membership's host is the instance's `REPRESENTS_HOST__aws_core` target; an instance with none has no membership and is counted, and its group is still made. | `::test_an_instance_with_no_host_yet_makes_its_group_and_no_membership`, `::test_an_autoscaling_group_is_a_host_group_holding_the_hosts_of_its_instances` |
@@ -3082,3 +3104,7 @@ requirement is the writer.
 | req-aws-core-host-group-action-8 | Group Nodes Kept | Implemented | A host group left with no members is not removed by the action. | `::test_a_removed_or_changed_tag_and_a_host_leaving_its_group_end_the_membership_on_the_next_run` |
 | req-aws-core-host-group-action-9 | One Configuration | Implemented | A run fails, writing nothing, while the action has more than one live configuration; its failure names both configurations. atc2, 2026-12-10, Q-HG2. | `::test_a_run_refuses_while_the_action_has_a_second_configuration` |
 | req-aws-core-host-group-action-10 | The Collector Writes No Groups | Implemented | The boto3 collector writes no host group and no membership; only the action does. | `::test_the_collector_writes_no_host_group` |
+| req-aws-core-host-group-action-11 | The Instance's Own Auto Scaling Tag | Implemented | With `autoscaling_groups: true`, an instance whose tags hold `aws:autoscaling:groupName = <name>` is a member of the group `<account>:<region>:<name>`, read with its own `aws.account` and `aws.region`, with no Auto Scaling group collected (V1); a collected group naming the same account, region and name is the same group, holding the host once (V2); one name in two accounts, or two regions of one account, is two groups (V3); a new instance launched into a held group joins that same node on its first run from the tag alone (V5); a name holding `:` is kept whole. With `autoscaling_groups: false` the tag makes no group. | George chose options a and c of atc2 Q20, aws-core-tap#347. `::test_v1_the_tag_alone_makes_the_group_keyed_account_region_name`, `::test_v2_a_collected_group_and_the_tag_are_one_group_holding_the_host_once`, `::test_v3_one_name_in_two_accounts_or_two_regions_is_two_groups`, `::test_v5_a_new_instance_joins_the_held_group_on_its_first_run_from_the_tag_alone`, `::test_a_group_name_holding_colons_is_kept_whole`, `::test_the_tag_is_read_only_when_autoscaling_groups_is_declared` |
+| req-aws-core-host-group-action-12 | Membership Ends When Both Sources Stop | Implemented | A membership both sources give survives the loss of either one; it ends on the next run only when the tag is gone and no collected group manages the instance, and the group node remains (V4). | `::test_v4_the_membership_ends_only_when_both_sources_stop` |
+| req-aws-core-host-group-action-13 | Unreadable Account Or Region Is Counted | Implemented | A tagged instance whose `aws.account` or `aws.region` is missing or malformed joins no group from its tag; the run counts it (`autoscaling_tag_instances_unkeyed`) and names its entity id in an `AUTOSCALING_TAG_UNKEYED` warning (V6). | `::test_v6_a_tagged_instance_whose_account_or_region_cannot_be_read_joins_no_group_and_is_counted` |
+| req-aws-core-host-group-action-14 | Re-Keyed, Not Migrated | Implemented | A group keyed by its ARN under v0.10.7 loses its memberships on the next run and is kept as an empty node; its hosts join the `<account>:<region>:<name>` group. | George chose option b of atc2 Q20. `::test_an_arn_keyed_group_is_re_keyed_not_migrated` |
