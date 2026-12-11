@@ -1143,8 +1143,8 @@ not candidates until a later change adds footprint-to-cluster containment and a 
 `ecs:ListServices`, `ecs:DescribeServices`, `ecs:ListTasks`, `ecs:DescribeTasks`.
 
 **The image a container runs (`-20`..`-23`).** computing_core has decided where an image lives: an image is a
-host of host type `oci-digest` (the `tap.computing.host_type` dimension, one of the conventions computing_core's
-`key_dimensions.HOST_TYPES` names), keyed by the image manifest digest, and "a running container points at its image
+host of host type `oci-digest` (the `tap.computing.host_type` dimension; `OCI_DIGEST` is computing_core's generic
+convention), keyed by the image manifest digest, and "a running container points at its image
 with `RUNS_IMAGE`, as an `aws_core` container does" (`spec-computing-core-v0.md`, `req-computing-core-host`). ECS
 reports that digest, so aws_core writes the link itself rather than leaving it to a scanner plugin: without it the
 container-to-image hop, which `fedramp_20x_vdr`'s reach walks from a vulnerable package to the container that runs
@@ -2216,7 +2216,8 @@ RID: `req-aws-collector-ec2-host`
 
 Status: `Implemented`
 
-computing_core names an EC2-backed host `(aws-ec2, <instance id>)`, and its host model says joining two nodes that
+An EC2-backed host is the computing_core host `(aws-ec2, <instance id>)`, the `aws-ec2` convention being aws_core's own
+(`host_keys.AWS_EC2`, `req-aws-core-host-keys` in `spec-aws-core-v0.md`; George, 2026-12-10, via atc2, Q25), and computing_core's host model says joining two nodes that
 share an id is "a separate assertion, never an inference". Before this requirement nothing made that assertion for an
 aws_core EC2 instance: the only path from a host to its instance ran through one scanner's own node (qualys), and a grid
 scanned by tenable, anchore or grype had none. So from a finding's host nothing stated on the instance was reachable,

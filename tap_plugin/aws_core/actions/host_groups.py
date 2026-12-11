@@ -4,7 +4,7 @@ One configurable action maps AWS onto computing_core's generic host group. Each 
 configuration, and nothing is mapped unless it is declared:
 
 - ``autoscaling_groups: true`` makes one ``aws-autoscaling-group`` host group per Auto Scaling group, keyed
-  ``<account>:<region>:<name>`` (computing_core's ``aws_autoscaling_group_stable_id``; ``name`` the group's own
+  ``<account>:<region>:<name>`` (aws_core's ``host_keys.aws_autoscaling_group_stable_id``; ``name`` the group's own
   name), from two sources that name the same group: an Auto Scaling group aws_core collected (its ARN gives the
   account, region and name) with a membership for each instance it manages (``MANAGES_EC2_INSTANCE__aws_core``), and
   an EC2 instance's own ``aws:autoscaling:groupName`` tag, read with the instance's own account and region
@@ -63,13 +63,15 @@ from datetime import timedelta
 from typing import Any, ClassVar
 
 from tap_cares.actions import NO_SECRETS, NO_SELF_TEST, ActionBase
-from tap_plugin.computing_core.key_dimensions import (
+from tap_plugin.aws_core.host_keys import (
     AWS_AUTOSCALING_GROUP,
+    AWS_HOST_GROUP_TYPES,
     AWS_TAG,
-    HOST_GROUP_TYPE,
     aws_autoscaling_group_stable_id,
     aws_tag_group_stable_id,
+    is_group_stable_id,
 )
+from tap_plugin.computing_core.key_dimensions import HOST_GROUP_TYPE
 
 #: The registry key's short half; the action is ``aws_core:host_groups``.
 ACTION_KEY = "host_groups"
@@ -83,7 +85,7 @@ REPRESENTS_HOST = "REPRESENTS_HOST__aws_core"
 MEMBER_OF_HOST_GROUP = "MEMBER_OF_HOST_GROUP__computing_core"
 
 #: The two group types this action fills, and so the memberships it owns.
-OWNED_GROUP_TYPES: frozenset[str] = frozenset({AWS_AUTOSCALING_GROUP, AWS_TAG})
+OWNED_GROUP_TYPES: frozenset[str] = frozenset(AWS_HOST_GROUP_TYPES)
 
 BATCH_SOURCE = "plugins.aws_core.actions.host_groups"
 #: Report call-site tokens (4 hex, the run report's diagnostic site).
@@ -158,6 +160,12 @@ class Group:
     group_type: str
     stable_id: str
     name: str
+
+    def __post_init__(self) -> None:
+        # aws_core's own convention is the only shape check an AWS group gets (computing_core is AWS-agnostic, Q25):
+        # a key the builders produced in another shape is a defect here, so the run fails rather than writing it.
+        if not is_group_stable_id(self.group_type, self.stable_id):
+            raise ValueError(f"{self.stable_id!r} is not an {self.group_type} stable_id (req-aws-core-host-keys-4)")
 
     @property
     def key(self) -> tuple[str, str]:

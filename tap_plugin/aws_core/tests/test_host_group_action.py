@@ -708,8 +708,8 @@ def test_a_group_name_holding_colons_is_kept_whole(action: Any) -> None:
 @pytest.mark.spec("req-aws-core-host-group-action-14")
 def test_an_arn_keyed_group_is_re_keyed_not_migrated(action: Any) -> None:
     """A group v0.10.7 keyed by its ARN loses its membership on the next run and is kept as an empty node; the host
-    joins the account:region:name group. computing_core now refuses an ARN id on write, so the old row is staged as
-    v0.10.7 left it, by a direct column update."""
+    joins the account:region:name group. computing_core 0.13.3 refuses an ARN id on write (0.14.0 checks no AWS
+    shape), so on either the old row is staged as v0.10.7 left it, by a direct column update."""
     from tap_grid.service_types import WriteOperation
     from tap_plugin.computing_core.models.host_group import HostGroup
 

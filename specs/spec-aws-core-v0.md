@@ -69,6 +69,7 @@ v0 is intentionally scoped to the "meat and potatoes" AWS resources common to mo
 | req-aws-core-ssm-baselines | [SSM Patch Baselines, Defaults And Patch Groups](#ssm-patch-baselines-defaults-and-patch-groups) | Implemented | Every patch baseline, AWS's as one shared node per region keyed by its ARN under AWS's account, each account's default baseline per operating system and region, and patch groups with their baselines and member instances (aws-core-tap#281, Q139a option 2, Q139b) |
 | req-aws-core-ssm-compliance | [SSM Patch State In compliance_core](#ssm-patch-state-in-compliance_core) | Implemented | Behind its own off-by-default switch `ssm_compliance_findings`, the run's last step links each patch to compliance_core's vulnerability for every CVE it names (`RESOLVES_VULNERABILITY`) and writes a neutral finding per exposed (instance, CVE), carried by the instance, from the stored patch state (aws-core-tap#281, Q141a to c) |
 | req-aws-core-host-group-action | [Host Group Action](#host-group-action) | Implemented | One configurable action, `aws_core:host_groups`, fills computing_core's host groups from the grid: one per Auto Scaling group and one per declared EC2 tag `Key=Value` across every account, each holding the hosts its instances represent; each source declared, memberships no longer true removed on the next run (SAV-2 stackarmor-vdr-tap#61; George 2026-12-10, Q12 and Q15) |
+| req-aws-core-host-keys | [AWS Host And Group Keys](#aws-host-and-group-keys) | Implemented | aws_core owns the AWS conventions on computing_core's generic host and host group keys: the `aws-ec2` host type, the `aws-autoscaling-group` (`account:region:name`) and `aws-tag` (encoded `Key=Value`) group types, their builders and shape checks; it imports no AWS name from computing_core (George, 2026-12-10, via atc2, Q25) |
 | req-aws-core-lambda-policy | [Lambda Resource Policy](#lambda-resource-policy) | Implemented | Each Lambda function's, alias's and published version's own resource-based policy (`lambda:GetPolicy`), stored raw and summarised: other accounts, services, wildcard, unconditioned; `PERMITS_ACCOUNT` to each other account; no policy kept apart from not read (aws-core-tap#290) |
 
 ### Plugin Scope
@@ -2976,6 +2977,50 @@ on each alias and published version, since each carries its own; an alias-scoped
 | req-aws-core-lambda-policy-4 | No Policy Distinct From Not Read | Implemented | `ResourceNotFoundException` is `absent` through its reviewed outcome row and reads `[]`/`false` on every field; denied, errored or unreadable reads null on every field. | `::TestOutcomeRow`, `::TestFunctionReader` |
 | req-aws-core-lambda-policy-5 | Permits Account Edge | Implemented | `PERMITS_ACCOUNT__aws_core` runs from each of the three types to every other account its policy names, keyed as `TRUSTS_ACCOUNT`'s target is; its read is never `complete` for a policy that was not read. | `::TestPermitsAccountEdge` |
 
+### AWS Host And Group Keys
+----
+RID: `req-aws-core-host-keys`
+
+Status: `Implemented`
+
+computing_core declares generic identities with open type dimensions: `computing_core__host` keyed
+`(tap.computing.host_type, stable_id)` and `computing_core__host_group` keyed `(tap.computing.host_group_type,
+stable_id)`. Which values AWS uses for those types, and what shape their `stable_id` has, are AWS facts. They live in
+aws_core, in `host_keys.py`, and nowhere in computing_core.
+
+#### Status Details
+
+George, 2026-12-10, via atc2 (Q25): "Q25 computing core stays aws agnostic, forever, generic groups can go in there,
+but nothnig related to aws. full stop. rip out anything that was accidentally put in, put it in aws core."
+
+computing_core 0.13.3 still carries these conventions; computing_core 0.14.0 removes them. aws_core imports only
+generic names from computing_core (`HOST_TYPE`, `HOST_GROUP_TYPE` and their key entries, `OCI_DIGEST`, the
+`HostGroup` model), so it runs on both (`computing-core-tap>=0.13.3,<0.15`). On 0.14.0 computing_core no longer checks
+an AWS group's shape, so aws_core's own check (`-4`) is the only one.
+
+#### Implementation
+
+| convention | dimension | `stable_id` | `name` | built by |
+| --- | --- | --- | --- | --- |
+| `aws-ec2` | `tap.computing.host_type` | the EC2 instance id as AWS returns it: `i-` then lowercase hex (`AWS_EC2_INSTANCE_ID_PATTERN`) | the instance id | the EC2 collection (`ec2_hosts.py`, `req-aws-collector-ec2-host` in `spec-aws-core-collector-v0.md`) |
+| `aws-autoscaling-group` | `tap.computing.host_group_type` | `<account>:<region>:<name>`: the 12-digit account id, the region code (lowercase letters, digits and `-`, no `:`), and the Auto Scaling group's name as written. It splits on its **first two** `:` only, so a name holding `:` is kept whole. AWS makes a group name unique within one account and region, so a collected group's ARN and an instance's own `aws:autoscaling:groupName` tag (read with its account and region) name one group. George chose option b of atc2 Q20 ("re-key ASG groups by `<account>:<region>:<name>` so the tag and a collected ASG are one group", atc2's option text) | the group's own name | `aws_autoscaling_group_stable_id(account, region, name)`; `split_aws_autoscaling_group_stable_id` reads it back |
+| `aws-tag` | `tap.computing.host_group_type` | `<Key>=<Value>`, with `%` written `%25` and `=` written `%3D` in the **key only** (`%` first), the value as written: the first literal `=` is the separator, so `team=a` / `web` is `team%3Da=web` and `a=b` / `c` and `a` / `b=c` stay two ids. ONE group across every AWS account (George, Q15: "Q15 recommendation 1, across accounts") | `<Key>=<Value>` as written, unencoded | `aws_tag_group_stable_id(key, value)` |
+
+**Lengths.** No vendor length is assumed (owner ruling on vendor lengths). AWS documents an Auto Scaling group name of
+up to 255 characters, a tag key of up to 128 and a tag value of up to 256, so an encoded `aws-tag` id can pass 385
+characters once a key's `=` or `%` is encoded. aws_core writes the whole `stable_id`, never cut, into computing_core's
+unbounded columns. Only a group's display `name` is clamped (`req-aws-core-host-group-action`, "Names").
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-aws-core-host-keys-1 | Spelled Once, In aws_core | Implemented | `host_keys` spells `aws-ec2`, `aws-autoscaling-group` and `aws-tag` once; every aws_core writer and test uses those names. An EC2 instance id is `i-` then lowercase hex. | `tests/test_host_keys.py::test_the_conventions_are_spelled_once_here` |
+| req-aws-core-host-keys-2 | Auto Scaling Group Key | Implemented | `aws_autoscaling_group_stable_id` builds `<account>:<region>:<name>` and refuses an account that is not 12 digits (empty, short, `aws`), an empty, upper-case or `:`-holding region, and an empty name; `split_aws_autoscaling_group_stable_id` splits on the first two `:` only, so a name holding `:` or a line break round-trips. One name in two accounts or two regions is two ids. The retired ARN form fails the shape check. | `tests/test_host_keys.py::TestAutoScalingGroupStableId` |
+| req-aws-core-host-keys-3 | Tag Group Key | Implemented | `aws_tag_group_stable_id` encodes `%` then `=` in the key only and keeps the value raw; an empty key is refused; an id that is not an encoded tag fails the shape check. | `tests/test_host_keys.py::TestAwsTagStableId` |
+| req-aws-core-host-keys-4 | The Action Checks Its Own Keys | Implemented | Every group the host groups action plans is checked against aws_core's `GROUP_STABLE_ID_PATTERNS` when it is built; a key in another shape fails the run rather than being written. | `tests/test_host_keys.py::test_the_action_refuses_to_build_a_group_in_another_shape` |
+| req-aws-core-host-keys-5 | No AWS Name From computing_core | Implemented | No aws_core module imports, from `tap_plugin.computing_core`, a name beginning `AWS`/`aws`, `HOST_GROUP_TYPES` or `STABLE_ID_PATTERNS`. | George, 2026-12-10, via atc2 (Q25). `tests/test_host_keys.py::test_no_module_imports_an_aws_name_from_computing_core`, `::test_the_guard_catches_an_aws_import` |
+
 ### Host Group Action
 ----
 RID: `req-aws-core-host-group-action`
@@ -3004,8 +3049,8 @@ r7), verbatim:
 Read by atc2 as: Q15a, ONE configurable aws_core action fills every host group from AWS, with each source declared in
 its configuration (for example `autoscaling_groups: true`, `tag_keys: [...]`), and nothing is mapped unless it is
 declared; Q15b, a tag group (`Key=Value`) is one group across all AWS accounts. The group types themselves
-(`aws-autoscaling-group`, `aws-tag`) are computing_core's conventions (`req-computing-core-host-group`); this
-requirement is the writer.
+(`aws-autoscaling-group`, `aws-tag`) and their keys are aws_core's own conventions (`req-aws-core-host-keys`) on
+computing_core's generic host group (`req-computing-core-host-group`); this requirement is the writer.
 
 #### Implementation
 
@@ -3030,8 +3075,8 @@ requirement is the writer.
   such edge has no membership; the run counts it (`instances_without_host`) and a later run adds the membership once
   the host is written. Its group is still made.
 - **Auto Scaling groups** (`autoscaling_groups: true`). One `aws-autoscaling-group` host group per Auto Scaling group,
-  keyed `<account>:<region>:<name>` by computing_core's `key_dimensions.aws_autoscaling_group_stable_id`
-  (`req-computing-core-host-group-5`); `name` is the group's own name. AWS makes a group name unique within one account
+  keyed `<account>:<region>:<name>` by aws_core's `host_keys.aws_autoscaling_group_stable_id`
+  (`req-aws-core-host-keys-2`); `name` is the group's own name. AWS makes a group name unique within one account
   and region, so two sources name the same group, and one setting covers both (Q20c):
   - **(a) a collected Auto Scaling group.** Every `aws_core__aws_autoscaling_auto_scaling_group` on the grid makes its
     group, whether it manages any instance or not; the account, region and name are read from its
@@ -3057,7 +3102,7 @@ requirement is the writer.
   carries in its collected `tags` (the flat `{key: value}` map, `req-aws-core-fields-4`) for a declared key. ONE group
   across every AWS account: the account is never in the key, so `env=prod` in two accounts is one group (Q15b).
   `stable_id` is `<Key>=<Value>` with `%` written `%25` and `=` written `%3D` in the KEY only, the value raw, built by
-  computing_core's `key_dimensions.aws_tag_group_stable_id` (`team=a` / `web` is `team%3Da=web`); `name` is
+  aws_core's `host_keys.aws_tag_group_stable_id` (`req-aws-core-host-keys-3`; `team=a` / `web` is `team%3Da=web`); `name` is
   `<Key>=<Value>` as written (`team=a=web`). Members are the hosts of the instances carrying that pair. An empty
   value is a value (`Key=`).
 - **Names.** A group's `name`, and the batch envelope's, is cut to the shorter of the host group's `name` column and
