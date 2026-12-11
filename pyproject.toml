@@ -30,11 +30,17 @@ dynamic = ["version"]
 # 0.13.2: the first release with the host group (computing_core__host_group, MEMBER_OF_HOST_GROUP and the
 # aws-autoscaling-group / aws-tag conventions with key_dimensions.aws_tag_group_stable_id), which the host groups
 # action writes and imports at ready() (req-aws-core-host-group-action; SAV-2).
+# 0.13.3: the first release whose aws-autoscaling-group shape check accepts account:region:name, the key the host
+# groups action writes (aws-core-tap#347). aws_core imports no AWS name from computing_core: it owns every AWS
+# convention in host_keys.py (George, 2026-12-10, via atc2, Q25).
+# <0.15: 0.14.0 is computing_core made AWS-agnostic (the AWS conventions and their shape checks removed); aws_core
+# imports only generic names from it (HOST_TYPE, HOST_GROUP_TYPE and their entries, OCI_DIGEST, HostGroup), so it
+# installs beside 0.13.3 and 0.14 alike.
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
     "boto3==1.44.15",
     "botocore==1.44.15",
-    "computing-core-tap>=0.13.2,<0.14",
+    "computing-core-tap>=0.13.3,<0.15",
 ]
 
 [project.entry-points."tap.plugins"]

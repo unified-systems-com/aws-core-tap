@@ -25,6 +25,8 @@ MEMBER_OF = "MEMBER_OF_HOST_GROUP__computing_core"
 
 ACCOUNT_A = "111111111111"
 ACCOUNT_B = "222222222222"
+REGION = "us-east-1"
+ASG_TAG = "aws:autoscaling:groupName"
 ASG_ARN = (
     "arn:aws:autoscaling:us-east-1:111111111111:autoScalingGroup:"
     "0f1e2d3c-4b5a-4978-8a9b-0c1d2e3f4a5b:autoScalingGroupName/example-app-group"
@@ -67,13 +69,23 @@ def _write(ops: list[Any], what: str) -> Any:
 def _instance(
     instance_id: str,
     *,
-    account: str = ACCOUNT_A,
+    account: str | None = ACCOUNT_A,
+    region: str | None = REGION,
     tags: dict[str, str] | None = None,
     host: bool = True,
 ) -> dict[str, str]:
-    """An EC2 instance in ``account`` with ``tags``, and (``host``) the aws-ec2 host it REPRESENTS_HOST."""
+    """An EC2 instance in ``account`` and ``region`` with ``tags``, and (``host``) the aws-ec2 host it REPRESENTS_HOST.
+
+    The account and region are the ``aws.account`` and ``aws.region`` dimensions the collector stamps; None leaves one
+    unstamped.
+    """
     from tap_grid.service_types import WriteOperation
 
+    dimensions = {
+        name: value
+        for name, value in (("aws.account", account), ("aws.region", region))
+        if value is not None
+    }
     ids = {"instance": str(uuid.uuid7())}
     ops = [
         WriteOperation(
@@ -85,7 +97,7 @@ def _instance(
                 "instance_id": instance_id,
                 "tags": tags or {},
             },
-            dimensions={"aws.account": account},
+            dimensions=dimensions,
         )
     ]
     if host:
@@ -255,7 +267,8 @@ def _membership_versions() -> dict[str, int]:
     }
 
 
-ASG_KEY = ("aws-autoscaling-group", ASG_ARN)
+#: An Auto Scaling group's host group is keyed <account>:<region>:<name> (George chose option b of atc2 Q20).
+ASG_KEY = ("aws-autoscaling-group", "111111111111:us-east-1:example-app-group")
 
 
 # --- the sources ------------------------------------------------------------------------------------------------------
@@ -528,3 +541,200 @@ def test_the_collector_writes_no_host_group() -> None:
         )
     ]
     assert named == []
+
+
+# --- aws-core-tap#347: the instance's own aws:autoscaling:groupName tag, and the account:region:name key ----------------
+# George, verbatim: "20: yes - aws:autoscaling:groupName, b re-key, c one setting". V1-V6 are the issue's validation
+# examples; every value is invented.
+
+EXAMPLE_ASG = "example-app-asg"
+EXAMPLE_KEY = ("aws-autoscaling-group", f"{ACCOUNT_A}:{REGION}:{EXAMPLE_ASG}")
+EXAMPLE_ARN = (
+    f"arn:aws:autoscaling:{REGION}:{ACCOUNT_A}:autoScalingGroup:"
+    "0f1e2d3c-4b5a-4978-8a9b-0c1d2e3f4a5c:autoScalingGroupName/" + EXAMPLE_ASG
+)
+ASGS_ONLY = {"autoscaling_groups": True, "tag_keys": []}
+
+
+@on_the_grid
+@pytest.mark.spec("req-aws-core-host-group-action-11")
+def test_v1_the_tag_alone_makes_the_group_keyed_account_region_name(action: Any) -> None:
+    """V1: no Auto Scaling group was collected; the instance's own tag makes the one group and its membership."""
+    instance = _instance("i-0000000000000exa1", tags={ASG_TAG: EXAMPLE_ASG})
+
+    _complete(_run(action, _configure(ASGS_ONLY)))
+
+    groups = _groups()
+    assert set(groups) == {EXAMPLE_KEY}
+    assert groups[EXAMPLE_KEY].name == EXAMPLE_ASG
+    assert _memberships() == {(instance["host"], EXAMPLE_KEY)}
+
+
+@on_the_grid
+@pytest.mark.spec("req-aws-core-host-group-action-2", "req-aws-core-host-group-action-11")
+def test_v2_a_collected_group_and_the_tag_are_one_group_holding_the_host_once(action: Any) -> None:
+    """V2: the same Auto Scaling group is also collected and manages the instance: still one group, one membership."""
+    from tap_grid.models import Edge
+
+    instance = _instance("i-0000000000000exa1", tags={ASG_TAG: EXAMPLE_ASG})
+    _asg(EXAMPLE_ARN, name=EXAMPLE_ASG, members=[instance])
+
+    job = _complete(_run(action, _configure(ASGS_ONLY)))
+
+    assert set(_groups()) == {EXAMPLE_KEY}
+    assert _memberships() == {(instance["host"], EXAMPLE_KEY)}
+    assert Edge.objects.filter(edge_type=MEMBER_OF, entity__deleted_at__isnull=True).count() == 1
+    assert job.report["counts"]["component"]["memberships_added"] == 1
+
+
+@on_the_grid
+@pytest.mark.spec("req-aws-core-host-group-action-11")
+def test_v3_one_name_in_two_accounts_or_two_regions_is_two_groups(action: Any) -> None:
+    """V3: an Auto Scaling group name is unique only within one account and region."""
+    a = _instance("i-0000000000000exa2", account=ACCOUNT_A, tags={ASG_TAG: EXAMPLE_ASG})
+    b = _instance("i-0000000000000exa3", account=ACCOUNT_B, tags={ASG_TAG: EXAMPLE_ASG})
+    west = _instance("i-0000000000000exa4", region="us-west-2", tags={ASG_TAG: EXAMPLE_ASG})
+
+    _complete(_run(action, _configure(ASGS_ONLY)))
+
+    b_key = ("aws-autoscaling-group", f"{ACCOUNT_B}:{REGION}:{EXAMPLE_ASG}")
+    west_key = ("aws-autoscaling-group", f"{ACCOUNT_A}:us-west-2:{EXAMPLE_ASG}")
+    assert set(_groups()) == {EXAMPLE_KEY, b_key, west_key}
+    assert _memberships() == {(a["host"], EXAMPLE_KEY), (b["host"], b_key), (west["host"], west_key)}
+
+
+@on_the_grid
+@pytest.mark.spec("req-aws-core-host-group-action-6", "req-aws-core-host-group-action-12")
+def test_v4_the_membership_ends_only_when_both_sources_stop(action: Any) -> None:
+    """V4: the tag removed and no collected group managing the instance: the membership ends and the group remains.
+
+    Removing only one source keeps the membership; it ends when neither gives it.
+    """
+    instance = _instance("i-0000000000000exa5", tags={ASG_TAG: EXAMPLE_ASG})
+    asg = _asg(EXAMPLE_ARN, name=EXAMPLE_ASG, members=[instance])
+    config = _configure(ASGS_ONLY)
+    _complete(_run(action, config))
+    assert _memberships() == {(instance["host"], EXAMPLE_KEY)}
+
+    _retag(instance, {})  # the tag is removed; the collected group still manages it
+    kept = _complete(_run(action, config))
+    assert _memberships() == {(instance["host"], EXAMPLE_KEY)}
+    assert kept.report["counts"]["component"]["memberships_ended"] == 0
+
+    _end_edge(asg["manages"][instance["instance"]])  # and now no collected group manages it either
+    ended = _complete(_run(action, config))
+    assert _memberships() == set()
+    assert ended.report["counts"]["component"]["memberships_ended"] == 1
+    assert EXAMPLE_KEY in _groups()  # the group node remains (req-aws-core-host-group-action-8)
+
+
+@on_the_grid
+@pytest.mark.spec("req-aws-core-host-group-action-11", "req-aws-core-host-group-action-8")
+def test_v5_a_new_instance_joins_the_held_group_on_its_first_run_from_the_tag_alone(action: Any) -> None:
+    """V5, aws_core's half: a new instance launched into the group joins the SAME group node (the one a group profile
+    is attached to) on the first run after its host is written, from its tag alone, before the Auto Scaling group is
+    collected again. The scoring itself is stackarmor_vdr's (SAV-2 V3)."""
+    old = _instance("i-0000000000000exa6", tags={ASG_TAG: EXAMPLE_ASG})
+    asg = _asg(EXAMPLE_ARN, name=EXAMPLE_ASG, members=[old])
+    config = _configure(ASGS_ONLY)
+    _complete(_run(action, config))
+    group_entity = _groups()[EXAMPLE_KEY].entity_id
+
+    # The ASG replaced the instance: the old one left; the new one carries the tag, and no MANAGES edge exists yet.
+    _end_edge(asg["manages"][old["instance"]])
+    _retag(old, {})
+    new = _instance("i-0000000000000exa7", tags={ASG_TAG: EXAMPLE_ASG})
+
+    _complete(_run(action, config))
+
+    assert _groups()[EXAMPLE_KEY].entity_id == group_entity
+    assert _memberships() == {(new["host"], EXAMPLE_KEY)}
+
+
+@on_the_grid
+@pytest.mark.spec("req-aws-core-host-group-action-13")
+@pytest.mark.parametrize(
+    ("account", "region"),
+    # The grid itself refuses an empty dimension value, so a malformed region stands for the unreadable one.
+    [(None, REGION), (ACCOUNT_A, None), ("aws", REGION), (ACCOUNT_A, "US-EAST-1")],
+    ids=["no-account", "no-region", "not-an-account", "malformed-region"],
+)
+def test_v6_a_tagged_instance_whose_account_or_region_cannot_be_read_joins_no_group_and_is_counted(
+    action: Any, account: str | None, region: str | None
+) -> None:
+    """V6: no group is guessed; the instance is counted and named in a warning."""
+    unread = _instance("i-0000000000000exa8", account=account, region=region, tags={ASG_TAG: EXAMPLE_ASG})
+    read = _instance("i-0000000000000exa9", tags={ASG_TAG: EXAMPLE_ASG})
+
+    job = _complete(_run(action, _configure(ASGS_ONLY)))
+
+    assert set(_groups()) == {EXAMPLE_KEY}
+    assert _memberships() == {(read["host"], EXAMPLE_KEY)}
+    assert job.report["counts"]["component"]["autoscaling_tag_instances_unkeyed"] == 1
+    warnings = job.report["diagnostics"]["warn"]["entries"]
+    [entry] = [e for e in warnings if e["message_code"] == "AUTOSCALING_TAG_UNKEYED"]
+    assert entry["message_data"] == {"entity_ids": [unread["instance"]]}
+
+
+@on_the_grid
+@pytest.mark.spec("req-aws-core-host-group-action-11")
+def test_the_tag_is_read_only_when_autoscaling_groups_is_declared(action: Any) -> None:
+    """One setting covers both sources (atc2 Q20c): with autoscaling_groups false the tag makes no group."""
+    _instance("i-0000000000000exaa", tags={ASG_TAG: EXAMPLE_ASG, "env": "prod"})
+
+    job = _complete(_run(action, _configure({"autoscaling_groups": False, "tag_keys": ["env"]})))
+
+    assert set(_groups()) == {("aws-tag", "env=prod")}
+    assert job.report["counts"]["component"]["autoscaling_tag_instances_unkeyed"] == 0
+
+
+@on_the_grid
+@pytest.mark.spec("req-aws-core-host-group-action-11")
+def test_a_group_name_holding_colons_is_kept_whole(action: Any) -> None:
+    name = "blue:green::app"
+    instance = _instance("i-0000000000000exab", tags={ASG_TAG: name})
+    arn = EXAMPLE_ARN.replace("/" + EXAMPLE_ASG, "/" + name)
+    _asg(arn, name=name, members=[instance])
+
+    _complete(_run(action, _configure(ASGS_ONLY)))
+
+    key = ("aws-autoscaling-group", f"{ACCOUNT_A}:{REGION}:{name}")
+    assert set(_groups()) == {key}
+    assert _groups()[key].name == name
+    assert _memberships() == {(instance["host"], key)}
+
+
+@on_the_grid
+@pytest.mark.spec("req-aws-core-host-group-action-14")
+def test_an_arn_keyed_group_is_re_keyed_not_migrated(action: Any) -> None:
+    """A group v0.10.7 keyed by its ARN loses its membership on the next run and is kept as an empty node; the host
+    joins the account:region:name group. computing_core 0.13.3 refuses an ARN id on write (0.14.0 checks no AWS
+    shape), so on either the old row is staged as v0.10.7 left it, by a direct column update."""
+    from tap_grid.service_types import WriteOperation
+    from tap_plugin.computing_core.models.host_group import HostGroup
+
+    instance = _instance("i-0000000000000exac", tags={ASG_TAG: EXAMPLE_ASG})
+    old_group = str(uuid.uuid7())
+    _write(
+        [
+            WriteOperation(
+                verb="create_node",
+                type_slug=HOST_GROUP,
+                entity_id=old_group,
+                payload={"stable_id": "999999999999:us-east-1:staging-placeholder", "name": EXAMPLE_ASG},
+                dimensions={"tap.computing.host_group_type": "aws-autoscaling-group"},
+            ),
+            WriteOperation(
+                verb="create_edge", from_target=instance["host"], to_target=old_group, edge_type=MEMBER_OF
+            ),
+        ],
+        "a v0.10.7 ARN-keyed group and its membership",
+    )
+    HostGroup.objects.filter(entity_id=old_group).update(stable_id=EXAMPLE_ARN)
+    assert _memberships() == {(instance["host"], ("aws-autoscaling-group", EXAMPLE_ARN))}
+
+    job = _complete(_run(action, _configure(ASGS_ONLY)))
+
+    assert _memberships() == {(instance["host"], EXAMPLE_KEY)}
+    assert set(_groups()) == {EXAMPLE_KEY, ("aws-autoscaling-group", EXAMPLE_ARN)}  # the old node is kept, empty
+    assert job.report["counts"]["component"]["memberships_ended"] == 1

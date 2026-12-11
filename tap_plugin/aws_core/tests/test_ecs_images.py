@@ -38,7 +38,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.manifest import manifest_ent
 from tap_plugin.aws_core.collectors.boto3_collector.projection import project_item
 from tap_plugin.aws_core.tests.grid_keys import find_node_id, live_edges, node_id
 from tap_plugin.computing_core.key_dimensions import HOST_TYPE as HOST_TYPE_DIMENSION
-from tap_plugin.computing_core.key_dimensions import HOST_TYPE_ENTRY, HOST_TYPES, OCI_DIGEST
+from tap_plugin.computing_core.key_dimensions import HOST_TYPE_ENTRY, OCI_DIGEST
 
 from tap_plugin.aws_core.tests.runconfig_support import fake_config
 
@@ -197,7 +197,8 @@ class TestRunsImage:
         (host,) = _of_type(writes, HOST_TYPE)
         # The host type is the envelope's dimension, one of computing_core's conventions, and never a payload field.
         assert host["entity"]["dimensions"] == {HOST_TYPE_DIMENSION: IMAGE_HOST_TYPE}
-        assert IMAGE_HOST_TYPE == OCI_DIGEST == "oci-digest" and IMAGE_HOST_TYPE in HOST_TYPES
+        # OCI_DIGEST is computing_core's generic convention; HOST_TYPES is not relied on (it drops aws-ec2 in 0.14.0).
+        assert IMAGE_HOST_TYPE == OCI_DIGEST == "oci-digest"
         assert "realm" not in host["node"] and "host_type" not in host["node"]
         assert host["node"]["stable_id"] == _DIGEST
         assert host["node"]["kind"] == "container"

@@ -35,7 +35,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from tap_plugin.computing_core.key_dimensions import AWS_EC2, HOST_TYPE_ENTRY
+from tap_plugin.aws_core.host_keys import AWS_EC2
+from tap_plugin.computing_core.key_dimensions import HOST_TYPE_ENTRY
 from tap_plugin.computing_core.key_dimensions import HOST_TYPE as HOST_TYPE_DIMENSION
 
 from .authority import COMPLETE, PARTIAL
