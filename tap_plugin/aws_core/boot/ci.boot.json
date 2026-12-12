@@ -34,7 +34,7 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/aws-core-tap",
-          "rev": "v0.10.9"
+          "rev": "v0.10.10"
         }
       }
     ]

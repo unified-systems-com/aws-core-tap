@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.10.10](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.9...v0.10.10) (2026-12-12)
+
+
+### Documentation
+
+* README describes the reconcile path that is built, armed off by default ([60e9a5d](https://github.com/unified-systems-com/aws-core-tap/commit/60e9a5dd4c0175103c1f9dd22b19c1f30ad3fbdc))
+* README describes the reconcile path that is built, armed off by default ([c1bf8c6](https://github.com/unified-systems-com/aws-core-tap/commit/c1bf8c6dda456315a6d5b4337d2ffcf2a716366b))
+* say beside the arm command that reaping is experimental, unproven live, with no breaker ([2919ff1](https://github.com/unified-systems-com/aws-core-tap/commit/2919ff13dfdb270806099efc788e727d25639541))
+
 ## [0.10.9](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.8...v0.10.9) (2026-12-11)
 
 
