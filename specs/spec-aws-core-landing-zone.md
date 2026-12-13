@@ -698,22 +698,71 @@ with no owner. So the chain aws_core writes is exactly: image host `INSTALLS_PAC
 #### Implementation
 
 - **The package.** For an ECR image finding, each vulnerable package becomes a `computing_core__package` keyed
-  `(ecosystem, name, version)` exactly as computing_core's SBOM parser keys one (`classify_component`: the purl
-  type, the component name, the component version), so Inspector, grype and anchore name one node: grype and
-  anchore both take their packages from that parser. `ecosystem` comes from `packageManager`: `NPM`, `YARN`,
-  `NODEPKG` → `npm`; `PIP`, `PIPENV`, `POETRY`, `PYTHONPKG` → `pypi`; `BUNDLER`, `GEMSPEC` → `gem`; `CARGO` →
-  `cargo`; `NUGET`, `DOTNET_CORE` → `nuget`; `GOBINARY`, `GOMOD` → `golang`; `OS` → the image's distribution
-  family read from its transient `platform` (`AMAZON_LINUX*`, `RHEL*`, `CENTOS*`, `ORACLE*`, `ALMA*`, `ROCKY*`,
-  `FEDORA*`, `SUSE*`, `SLES*`, `OPENSUSE*` → `rpm`; `DEBIAN*`, `UBUNTU*` → `deb`; `ALPINE*` → `apk`).
-  `version` is `version` for a language package and, for an OS package, `version-release` with `epoch:`
-  prefixed when the epoch is above zero (inferred to be Syft's form for rpm, dpkg and apk versions; to be checked against a live finding and an SBOM of the same image). `JAR`, `POM` and
-  `COMPOSER` are **not mapped**: Syft names a Maven component by its artifact id and Inspector by
-  `group:artifact`, and composer is not a package type the parser keeps, so a node would join nothing. Every
-  vulnerable package is listed in the row's `package_identities` with the key it got, or `null` and the reason
-  it got none. The `platform` strings are free text in botocore: the prefixes are inferred from Inspector's
-  documented supported operating systems and must be checked against live findings.
-- **Only key fields are sent.** A package envelope carries `ecosystem`, `name` and `version`, nothing else, so a
-  purl, licence or architecture an SBOM writer stored is left as it was (the importer's keep-absent upsert).
+  `(ecosystem, distro, name, version)` exactly as computing_core's SBOM parser keys one (`classify_component`: the
+  purl type, the distribution, the component name, the component version; computing-core-tap v0.15.0), so
+  Inspector, grype and anchore name one node: grype and anchore both take their packages from that parser. The
+  rules are computing_core's, imported from `tap_plugin.computing_core.package_identity` and not restated here
+  (George, Q95, Q96, Q98 a, 2026-12-13): every key is checked with its `distro_problem` before it is written, and a
+  key it refuses is not written. `ecosystem` comes from `packageManager`: `NPM`, `YARN`, `NODEPKG` → `npm`; `PIP`,
+  `PIPENV`, `POETRY`, `PYTHONPKG` → `pypi`; `BUNDLER`, `GEMSPEC` → `gem`; `CARGO` → `cargo`; `NUGET`, `DOTNET_CORE`
+  → `nuget`; `GOBINARY`, `GOMOD` → `golang`; `JAR`, `POM` → `maven`, only through a purl (below); `OS` → the
+  image's distribution, read from its transient `platform` (the table below).
+  - **`distro`.** An `OS` package's `distro` is the os-release `ID` the image's `platform` proves, in the spelling
+    computing_core's spec names (`amzn`, never `amazon`; `rhel`, never `redhat`). A language package's `distro` is
+    computing_core's `NO_DISTRO`, the token `none`, never empty.
+  - **`name`.** An `OS` package keeps Inspector's `name`. A language package whose `VulnerablePackage.purl` (botocore
+    1.44.15) is a purl of its own type takes its name from computing_core's `from_purl`, so it carries the purl's
+    namespace as the purl spells it (`@scope/foo`, `org.example/foo`, a Go module path; Q96). With no purl it keeps
+    Inspector's `name`, with no namespace invented. A purl of another type than the package manager's gives no
+    key. `JAR` and `POM` are keyed **only** through a `maven` purl: Inspector's `name` spells a Maven group as
+    `group:artifact`, and with no purl the package gets no key rather than a group re-spelled from it.
+  - **`version`.** `version` for a language package and, for an OS package, `version-release` with `epoch:` prefixed
+    when the epoch is above zero (inferred to be Syft's form for rpm, dpkg and apk versions; to be checked against a
+    live finding and an SBOM of the same image).
+  - **`distro_release` is not written.** The package envelope carries the key only (below), so a release an SBOM
+    writer stored is kept. `platform` states a release (`AMAZON_LINUX_2023`), but not in the purl `distro=`
+    spelling Syft writes (`amzn-2023`), and no live finding has shown the two agree.
+  - **Unkeyed is said.** `COMPOSER` is **not mapped**: composer is not a package type the parser keeps. Every
+    vulnerable package is listed in the row's `package_identities` with the key it got, or `null` and the reason
+    it got none: an unmapped manager, a platform that proves no one distribution, a Maven package with no purl, a
+    purl of the wrong type, or a key `distro_problem` refuses.
+
+  **Platform → distribution (aws_core's convention).** `platform` is a free string in botocore (`Platform`, no
+  enum, read 1.44.15). The prefixes below are inferred from Inspector's supported operating systems (read
+  2026-12-13) and its documented `AMAZON_LINUX_2` example; matching is by prefix, case-insensitive, longest
+  first. They must be checked against live findings. A platform that matches no row gives its `OS` packages no
+  key; one in the second table names a family but not one distribution, and says so.
+
+  | `platform` prefix | OS package type | `distro` |
+  | --- | --- | --- |
+  | `AMAZON_LINUX` | `rpm` | `amzn` |
+  | `RHEL` | `rpm` | `rhel` |
+  | `CENTOS` | `rpm` | `centos` |
+  | `ORACLE` | `rpm` | `ol` |
+  | `ALMA` | `rpm` | `almalinux` |
+  | `ROCKY` | `rpm` | `rocky` |
+  | `FEDORA` | `rpm` | `fedora` |
+  | `SLES`, `SUSE` | `rpm` | `sles` |
+  | `OPENSUSE_LEAP` | `rpm` | `opensuse-leap` |
+  | `OPENSUSE_TUMBLEWEED` | `rpm` | `opensuse-tumbleweed` |
+  | `AZURE_LINUX` | `rpm` | `azurelinux` |
+  | `CBL_MARINER` | `rpm` | `mariner` |
+  | `PHOTON` | `rpm` | `photon` (not in computing_core's named list; accepted as written, its open vocabulary) |
+  | `DEBIAN` | `deb` | `debian` |
+  | `UBUNTU` | `deb` | `ubuntu` |
+  | `ALPINE` | `apk` | `alpine` |
+  | `WOLFI` | `apk` | `wolfi` |
+
+  | `platform` prefix | Why no key |
+  | --- | --- |
+  | `OPENSUSE` (neither `_LEAP` nor `_TUMBLEWEED`) | names two distributions |
+  | `CHAINGUARD` | a Chainguard image's os-release `ID` is `wolfi` or `chainguard`, and the platform does not say which |
+
+  Bottlerocket, BusyBox, MinimOS, Echo, CleanStart, Hummingbird and Windows match no row: their packages get no
+  key until a live finding shows the `platform` and Syft's `ID` for them.
+- **Only key fields are sent.** A package envelope carries `ecosystem`, `distro`, `name` and `version`, nothing
+  else, so a purl, licence, architecture or `distro_release` an SBOM writer stored is left as it was (the
+  importer's keep-absent upsert).
 - **The host.** The image host the finding already concerns (`req-aws-landing-zone-inspector-3`) `INSTALLS_PACKAGE`
   each package. EC2 and Lambda findings get no package chain: aws_core writes no computing_core host for an
   instance or a function, and minting one here would be a second identity for a machine aws_core already
@@ -728,8 +777,8 @@ with no owner. So the chain aws_core writes is exactly: image host `INSTALLS_PAC
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-landing-zone-inspector-packages-1 | Image Host Installs Its Packages | Proposed | Each vulnerable package of an ECR image finding with a mapped ecosystem is a `computing_core__package` keyed as the SBOM parser keys it, sent with its key only, with `INSTALLS_PACKAGE` from the image host. | |
-| req-aws-landing-zone-inspector-packages-2 | Unmapped Is Said | Proposed | A package with no mapped ecosystem gets no node, and `package_identities` gives the reason. | |
+| req-aws-landing-zone-inspector-packages-1 | Image Host Installs Its Packages | Proposed | Each vulnerable package of an ECR image finding with a mapped ecosystem is a `computing_core__package` keyed `(ecosystem, distro, name, version)` as the SBOM parser keys it (an OS package's `distro` from the platform table, a language package's `none`), sent with its key only, with `INSTALLS_PACKAGE` from the image host. | |
+| req-aws-landing-zone-inspector-packages-2 | Unmapped Is Said | Proposed | A package with no mapped ecosystem, an OS package on an image whose platform proves no one distribution, or a key computing_core's `distro_problem` refuses gets no node, and `package_identities` gives the reason. | |
 | req-aws-landing-zone-inspector-packages-3 | Packages Carry The Finding | Proposed | With the projection on, an image finding whose packages got keys is carried by them and not by the repository; reach resolves it through `INSTALLS_PACKAGE` and `RUNS_IMAGE` to the containers running the image. | `tests/test_inspector_compliance.py`. |
 
 ### Non-Goals

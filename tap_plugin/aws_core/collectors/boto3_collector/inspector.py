@@ -36,6 +36,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from tap_plugin.computing_core.package_identity import NO_DISTRO, distro_problem, from_purl
+
 from .containment import footprint_key
 from .envelope import jsonable
 from .findings import CLOSED_WINDOW_DAYS, CONCERNS_RESOURCE
@@ -61,8 +63,9 @@ RELATION_INSPECTOR2_FINDINGS = "account_region.inspector2_findings"
 PACKAGE = "computing_core__package"
 INSTALLS_PACKAGE = "INSTALLS_PACKAGE__computing_core"
 #: Inspector ``packageManager`` (read: botocore ``PackageManager``) -> the package-URL type computing_core's SBOM
-#: parser keys a package by (``classify_component``: purl type, name, version), so Inspector, grype and anchore name
-#: one node. ``OS`` is the image's distribution family (:data:`OS_FAMILIES`).
+#: parser keys a package by (``classify_component``: purl type, distro, name, version), so Inspector, grype and
+#: anchore name one node. ``OS`` is the image's distribution (:data:`OS_DISTRIBUTIONS`). A language package's
+#: ``distro`` is computing_core's ``NO_DISTRO`` (George, Q95).
 LANGUAGE_ECOSYSTEMS: dict[str, str] = {
     "NPM": "npm",
     "YARN": "npm",
@@ -79,29 +82,48 @@ LANGUAGE_ECOSYSTEMS: dict[str, str] = {
     "GOBINARY": "golang",
     "GOMOD": "golang",
 }
+#: Package managers whose package is keyed only through Inspector's ``purl``: a Maven package's name is
+#: ``group/artifact`` (George, Q96), and Inspector's ``name`` field spells the group another way, so with no purl
+#: there is no key rather than a group guessed from it.
+PURL_ONLY_ECOSYSTEMS: dict[str, str] = {
+    "JAR": "maven",
+    "POM": "maven",
+}
 #: Package managers given no key, and why: a node would join nothing another writer makes.
 UNMAPPED_MANAGERS: dict[str, str] = {
-    "JAR": "Syft names a Maven component by its artifact id and Inspector by group:artifact",
-    "POM": "Syft names a Maven component by its artifact id and Inspector by group:artifact",
     "COMPOSER": "composer is not a package type computing_core's SBOM parser keeps",
 }
-#: An image ``platform`` prefix -> the OS package type (inferred from Inspector's supported operating systems;
-#: botocore types ``platform`` as a free string, so these must be checked against live findings).
-OS_FAMILIES: tuple[tuple[str, str], ...] = (
-    ("AMAZON_LINUX", "rpm"),
-    ("RHEL", "rpm"),
-    ("CENTOS", "rpm"),
-    ("ORACLE", "rpm"),
-    ("ALMA", "rpm"),
-    ("ROCKY", "rpm"),
-    ("FEDORA", "rpm"),
-    ("SUSE", "rpm"),
-    ("SLES", "rpm"),
-    ("OPENSUSE", "rpm"),
-    ("DEBIAN", "deb"),
-    ("UBUNTU", "deb"),
-    ("ALPINE", "apk"),
+#: An image ``platform`` prefix -> (OS package type, ``distro``). ``distro`` is the os-release ``ID`` Syft writes as
+#: the purl namespace, as computing_core's spec names the conventions (``amzn``, never ``amazon``; ``rhel``, never
+#: ``redhat``; ``ol``, never ``oracle``). botocore types ``platform`` as a free string with no enum (read: botocore
+#: 1.44.15 ``Platform``), so the prefixes are inferred from Inspector's supported operating systems and its
+#: documented ``AMAZON_LINUX_2`` example, and must be checked against live findings. A platform that matches none
+#: gives its OS packages no key (explicit over silent, Q85c). Matched longest prefix first.
+OS_DISTRIBUTIONS: tuple[tuple[str, str, str], ...] = (
+    ("AMAZON_LINUX", "rpm", "amzn"),
+    ("RHEL", "rpm", "rhel"),
+    ("CENTOS", "rpm", "centos"),
+    ("ORACLE", "rpm", "ol"),
+    ("ALMA", "rpm", "almalinux"),
+    ("ROCKY", "rpm", "rocky"),
+    ("FEDORA", "rpm", "fedora"),
+    ("SLES", "rpm", "sles"),
+    ("SUSE", "rpm", "sles"),
+    ("OPENSUSE_LEAP", "rpm", "opensuse-leap"),
+    ("OPENSUSE_TUMBLEWEED", "rpm", "opensuse-tumbleweed"),
+    ("AZURE_LINUX", "rpm", "azurelinux"),
+    ("CBL_MARINER", "rpm", "mariner"),
+    ("PHOTON", "rpm", "photon"),
+    ("DEBIAN", "deb", "debian"),
+    ("UBUNTU", "deb", "ubuntu"),
+    ("ALPINE", "apk", "alpine"),
+    ("WOLFI", "apk", "wolfi"),
 )
+#: Platform prefixes that name a family but not one distribution, and why each gets no key.
+UNPROVEN_PLATFORMS: dict[str, str] = {
+    "OPENSUSE": "openSUSE without Leap or Tumbleweed names two distributions",
+    "CHAINGUARD": "a Chainguard image's os-release ID is wolfi or chainguard, and the platform does not say which",
+}
 #: computing_core's package column limits.
 _MAX_ECOSYSTEM, _MAX_PACKAGE_NAME, _MAX_PACKAGE_VERSION = 32, 255, 128
 
@@ -199,21 +221,44 @@ def image_digest_of(resource_type: str | None, resource_id: str | None) -> str |
     return well_formed_digest("sha256:" + resource_id.rsplit("/sha256:", 1)[1])
 
 
-def os_ecosystem(platform: Any) -> str | None:
-    """The OS package type of an image ``platform`` (``AMAZON_LINUX_2023`` -> ``rpm``), or None when unknown."""
+def os_distribution(platform: Any) -> tuple[str, str] | None:
+    """``(OS package type, distro)`` of an image ``platform`` (``AMAZON_LINUX_2023`` -> ``("rpm", "amzn")``), or None
+    when the platform does not prove one distribution."""
     if not isinstance(platform, str):
         return None
     upper = platform.upper()
-    return next((ecosystem for prefix, ecosystem in OS_FAMILIES if upper.startswith(prefix)), None)
+    return next(((ecosystem, distro) for prefix, ecosystem, distro in _OS_BY_LENGTH if upper.startswith(prefix)), None)
+
+
+#: Longest prefix first, so ``OPENSUSE_LEAP`` is tried before a shorter prefix could claim it.
+_OS_BY_LENGTH = sorted(OS_DISTRIBUTIONS, key=lambda row: -len(row[0]))
+
+
+def _purl_type(purl: str) -> str:
+    """The type of a purl (``pkg:npm/...`` -> ``npm``), lower-cased; empty when it is not a purl."""
+    if purl[:4].lower() != "pkg:":
+        return ""
+    return purl[4:].lstrip("/").split("/", 1)[0].split("@", 1)[0].split("?", 1)[0].lower()
+
+
+def _no_distribution(platform: Any) -> str:
+    """Why an OS package on an image with this ``platform`` gets no key."""
+    upper = platform.upper() if isinstance(platform, str) else ""
+    reason = next((why for prefix, why in UNPROVEN_PLATFORMS.items() if upper.startswith(prefix)), None)
+    if reason:
+        return f"an OS package on an image whose platform {platform!r} proves no one distribution: {reason}"
+    return f"an OS package on an image whose platform {platform!r} names no known distribution"
 
 
 def package_identities(packages: Any, platform: Any) -> list[dict[str, Any]]:
     """Per vulnerable package, the ``computing_core__package`` key it is written under, or why it has none.
 
-    ``{name, version, package_manager, key: {ecosystem, name, version} | None, unmatched: reason | None}``. A
-    language package keeps Inspector's ``version``; an OS package's version is ``version-release`` with ``epoch:``
+    ``{name, version, package_manager, key: {ecosystem, distro, name, version} | None, unmatched: reason | None}``,
+    by computing_core's ``package_identity`` rules (George, Q95/Q96/Q98). An OS package's ``distro`` is the image
+    ``platform``'s distribution (:func:`os_distribution`) and its version is ``version-release`` with ``epoch:``
     first when the epoch is above zero (inferred to be Syft's form for rpm, dpkg and apk; to be checked against a
-    live finding and an SBOM of the same image).
+    live finding and an SBOM of the same image). A language package's ``distro`` is ``none`` and its ``name`` carries
+    the namespace of Inspector's ``purl`` when Inspector gives one; with no purl the ``name`` is Inspector's own.
     """
     out: list[dict[str, Any]] = []
     for package in packages if isinstance(packages, list) else []:
@@ -221,28 +266,52 @@ def package_identities(packages: Any, platform: Any) -> list[dict[str, Any]]:
             continue
         name, version = str(package.get("name") or ""), str(package.get("version") or "")
         manager = str(package.get("packageManager") or "")
-        ecosystem: str | None
+        purl = str(package.get("purl") or "")
+        ecosystem: str | None = None
+        distro = ""
         unmatched: str | None = None
         if manager == "OS":
-            ecosystem = os_ecosystem(platform)
-            if ecosystem is None:
-                unmatched = f"an OS package on an image whose platform {platform!r} names no known distribution family"
+            found = os_distribution(platform)
+            if found is None:
+                unmatched = _no_distribution(platform)
+            else:
+                ecosystem, distro = found
             release = str(package.get("release") or "")
             epoch = package.get("epoch")
             full = version + (f"-{release}" if release else "")
             if isinstance(epoch, int) and not isinstance(epoch, bool) and epoch > 0:
                 full = f"{epoch}:{full}"
             version = full
-        elif manager in LANGUAGE_ECOSYSTEMS:
-            ecosystem = LANGUAGE_ECOSYSTEMS[manager]
+        elif manager in LANGUAGE_ECOSYSTEMS or manager in PURL_ONLY_ECOSYSTEMS:
+            ecosystem = LANGUAGE_ECOSYSTEMS.get(manager) or PURL_ONLY_ECOSYSTEMS[manager]
+            distro = NO_DISTRO
+            if purl:
+                if _purl_type(purl) != ecosystem:
+                    ecosystem, unmatched = None, f"Inspector's purl is not a {ecosystem} purl, the type of {manager}"
+                else:
+                    identity = from_purl(purl, ecosystem, name)
+                    if identity.problem:
+                        ecosystem, unmatched = None, identity.problem
+                    else:
+                        name = identity.name
+            elif manager in PURL_ONLY_ECOSYSTEMS:
+                ecosystem = None
+                unmatched = "a Maven package's group is keyed from its purl, and Inspector gave no purl"
         else:
-            ecosystem = None
             unmatched = UNMAPPED_MANAGERS.get(manager) or f"package manager {manager or 'none'!r} has no mapped type"
         if ecosystem is not None and (not name or not version):
             ecosystem, unmatched = None, "no name or version"
         if ecosystem is not None and (len(name) > _MAX_PACKAGE_NAME or len(version) > _MAX_PACKAGE_VERSION):
             ecosystem, unmatched = None, "a name or version longer than computing_core's package columns"
-        key = {"ecosystem": ecosystem[:_MAX_ECOSYSTEM], "name": name, "version": version} if ecosystem else None
+        if ecosystem is not None:
+            problem = distro_problem(ecosystem, distro)
+            if problem:
+                ecosystem, unmatched = None, problem
+        key = (
+            {"ecosystem": ecosystem[:_MAX_ECOSYSTEM], "distro": distro, "name": name, "version": version}
+            if ecosystem
+            else None
+        )
         out.append(
             {
                 "name": str(package.get("name") or ""),

@@ -36,11 +36,17 @@ dynamic = ["version"]
 # <0.15: 0.14.0 is computing_core made AWS-agnostic (the AWS conventions and their shape checks removed); aws_core
 # imports only generic names from it (HOST_TYPE, HOST_GROUP_TYPE and their entries, OCI_DIGEST, HostGroup), so it
 # installs beside 0.13.3 and 0.14 alike.
+# 0.15.0: the floor. computing_core__package is keyed (ecosystem, distro, name, version) (computing-core-tap PR 142;
+# George, Q95/Q96), and the Inspector package chain imports its rules from tap_plugin.computing_core.package_identity
+# (Q98 a), which 0.15.0 is the first release to ship; an older computing_core refuses or lacks the key it writes.
+# <0.17: 0.16.0 changes only source_package's key and the SBOM document transport (computing-core-tap #143, #145).
+# aws_core touches neither: `git grep -i "source_package\|sbom_document"` over this repo finds nothing, and every
+# "sbom" it finds is prose or the release-sbom workflow, so it installs beside 0.15 and 0.16 alike.
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
     "boto3==1.44.15",
     "botocore==1.44.15",
-    "computing-core-tap>=0.13.3,<0.15",
+    "computing-core-tap>=0.15.0,<0.17",
 ]
 
 [project.entry-points."tap.plugins"]
