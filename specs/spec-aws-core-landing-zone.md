@@ -728,32 +728,34 @@ with no owner. So the chain aws_core writes is exactly: image host `INSTALLS_PAC
     purl of the wrong type, or a key `distro_problem` refuses.
 
   **Platform → distribution (aws_core's convention).** `platform` is a free string in botocore (`Platform`, no
-  enum, read 1.44.15). The prefixes below are inferred from Inspector's supported operating systems (read
-  2026-12-13) and its documented `AMAZON_LINUX_2` example; matching is by prefix, case-insensitive, longest
-  first. They must be checked against live findings. A platform that matches no row gives its `OS` packages no
-  key; one in the second table names a family but not one distribution, and says so.
+  enum, read 1.44.15). The names below are inferred from Inspector's supported operating systems (read
+  2026-12-13) and its documented `AMAZON_LINUX_2` example, and must be checked against live findings. Matching is
+  case-insensitive and **fails closed**: a platform matches a row only when it is the row's name, or the name then
+  `_` and a version (a digit, then digits, `_` and `.`: `2023`, `22_04`, `15.7`). `RHELISH`, `UBUNTU_WINDOWS` and
+  `AMAZON_LINUXX` match no row. A platform that matches no row gives its `OS` packages no key; one starting with a
+  name in the second table names a family but not one distribution, and says so.
 
-  | `platform` prefix | OS package type | `distro` |
+  | `platform` name | OS package type | `distro` |
   | --- | --- | --- |
   | `AMAZON_LINUX` | `rpm` | `amzn` |
   | `RHEL` | `rpm` | `rhel` |
   | `CENTOS` | `rpm` | `centos` |
-  | `ORACLE` | `rpm` | `ol` |
-  | `ALMA` | `rpm` | `almalinux` |
-  | `ROCKY` | `rpm` | `rocky` |
+  | `ORACLE_LINUX`, `ORACLE` | `rpm` | `ol` |
+  | `ALMA_LINUX`, `ALMALINUX` | `rpm` | `almalinux` |
+  | `ROCKY_LINUX`, `ROCKY` | `rpm` | `rocky` |
   | `FEDORA` | `rpm` | `fedora` |
-  | `SLES`, `SUSE` | `rpm` | `sles` |
+  | `SLES`, `SUSE_LINUX`, `SUSE` | `rpm` | `sles` |
   | `OPENSUSE_LEAP` | `rpm` | `opensuse-leap` |
   | `OPENSUSE_TUMBLEWEED` | `rpm` | `opensuse-tumbleweed` |
   | `AZURE_LINUX` | `rpm` | `azurelinux` |
   | `CBL_MARINER` | `rpm` | `mariner` |
-  | `PHOTON` | `rpm` | `photon` (not in computing_core's named list; accepted as written, its open vocabulary) |
+  | `PHOTON_OS`, `PHOTON` | `rpm` | `photon` (not in computing_core's named list; accepted as written, its open vocabulary) |
   | `DEBIAN` | `deb` | `debian` |
   | `UBUNTU` | `deb` | `ubuntu` |
-  | `ALPINE` | `apk` | `alpine` |
+  | `ALPINE_LINUX`, `ALPINE` | `apk` | `alpine` |
   | `WOLFI` | `apk` | `wolfi` |
 
-  | `platform` prefix | Why no key |
+  | `platform` starts with | Why no key |
   | --- | --- |
   | `OPENSUSE` (neither `_LEAP` nor `_TUMBLEWEED`) | names two distributions |
   | `CHAINGUARD` | a Chainguard image's os-release `ID` is `wolfi` or `chainguard`, and the platform does not say which |

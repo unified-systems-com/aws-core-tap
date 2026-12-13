@@ -5,6 +5,7 @@ INSTALLS_PACKAGE <- host <- RUNS_IMAGE <- container; the last edge is the ECS re
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -19,6 +20,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.inspector import (
     LANGUAGE_ECOSYSTEMS,
     OS_DISTRIBUTIONS,
     PACKAGE,
+    PLATFORM_VERSION,
     PURL_ONLY_ECOSYSTEMS,
     UNPROVEN_PLATFORMS,
     os_distribution,
@@ -96,19 +98,26 @@ PLATFORMS: list[tuple[str, str, str]] = [
     ("RHEL_9", "rpm", "rhel"),
     ("CENTOS_7", "rpm", "centos"),
     ("ORACLE_LINUX_9", "rpm", "ol"),
+    ("ORACLE_9", "rpm", "ol"),
     ("ALMA_LINUX_9", "rpm", "almalinux"),
+    ("ALMALINUX_9", "rpm", "almalinux"),
     ("ROCKY_LINUX_9", "rpm", "rocky"),
+    ("ROCKY_9", "rpm", "rocky"),
     ("FEDORA_43", "rpm", "fedora"),
     ("SLES_15_7", "rpm", "sles"),
+    ("SLES_15.7", "rpm", "sles"),
     ("SUSE_LINUX_15_7", "rpm", "sles"),
+    ("SUSE_15", "rpm", "sles"),
     ("OPENSUSE_LEAP_15_6", "rpm", "opensuse-leap"),
     ("OPENSUSE_TUMBLEWEED", "rpm", "opensuse-tumbleweed"),
     ("AZURE_LINUX_3", "rpm", "azurelinux"),
     ("CBL_MARINER_2", "rpm", "mariner"),
     ("PHOTON_OS_5", "rpm", "photon"),
+    ("PHOTON_5", "rpm", "photon"),
     ("DEBIAN_12", "deb", "debian"),
     ("UBUNTU_22_04", "deb", "ubuntu"),
     ("ALPINE_LINUX_3_22", "apk", "alpine"),
+    ("ALPINE_3_18", "apk", "alpine"),
     ("WOLFI", "apk", "wolfi"),
 ]
 
@@ -124,14 +133,16 @@ def test_every_platform_in_the_table_names_its_distribution(platform: str, ecosy
 
 
 def test_the_table_and_its_tests_agree() -> None:
-    """Every prefix of the table is exercised above, every distro is one computing_core accepts beside its type, and
-    no unproven prefix is also a proven one."""
-    assert {prefix for prefix, _, _ in OS_DISTRIBUTIONS} == {
-        next(prefix for prefix, _, _ in sorted(OS_DISTRIBUTIONS, key=lambda r: -len(r[0])) if platform.startswith(prefix))
-        for platform, _, _ in PLATFORMS
-    }
-    for _, ecosystem, distro in OS_DISTRIBUTIONS:
+    """Every row of the table matches its own name, bare and versioned, and only that row; every row is exercised
+    above; every distro is one computing_core accepts beside its type; and no unproven name is a proven one."""
+    for name, ecosystem, distro in OS_DISTRIBUTIONS:
+        assert os_distribution(name) == (ecosystem, distro)
+        assert os_distribution(f"{name}_1") == (ecosystem, distro)
         assert ecosystem in DISTRO_PURL_TYPES and distro_problem(ecosystem, distro) is None
+    names = [name for name, _, _ in OS_DISTRIBUTIONS]
+    assert len(names) == len(set(names))
+    exercised = {name for name in names for platform, _, _ in PLATFORMS if re.fullmatch(re.escape(name) + rf"(?:_{PLATFORM_VERSION})?", platform)}
+    assert exercised == set(names)
     for ecosystem in {*LANGUAGE_ECOSYSTEMS.values(), *PURL_ONLY_ECOSYSTEMS.values()}:
         assert ecosystem not in DISTRO_PURL_TYPES and distro_problem(ecosystem, NO_DISTRO) is None
     for prefix in UNPROVEN_PLATFORMS:
@@ -139,7 +150,28 @@ def test_the_table_and_its_tests_agree() -> None:
 
 
 @pytest.mark.spec("req-aws-landing-zone-inspector-packages-2")
-@pytest.mark.parametrize("platform", [None, "", "LINUX", "WINDOWS_SERVER_2022", "BOTTLEROCKET_1_0", "MINIMOS", "OPENSUSE", 7])
+@pytest.mark.parametrize(
+    "platform",
+    [
+        None,
+        "",
+        "LINUX",
+        "WINDOWS_SERVER_2022",
+        "BOTTLEROCKET_1_0",
+        "MINIMOS",
+        "OPENSUSE",
+        7,
+        # A platform that only starts with a name is not that distribution: the match fails closed (#356 review).
+        "RHELISH",
+        "UBUNTU_WINDOWS",
+        "AMAZON_LINUXX",
+        "AMAZON_LINUX_",
+        "SUSEX_15",
+        "OPENSUSE_LEAPX",
+        "DEBIAN_12_SLIM",
+        "WOLFI_OS",
+    ],
+)
 def test_a_platform_that_proves_no_distribution_gives_no_key_and_says_why(platform: Any) -> None:
     assert os_distribution(platform) is None
     [identity] = package_identities([pkg("zlib", "1.3", "OS")], platform)

@@ -31,6 +31,7 @@ Nothing here was observed against a live Inspector account: shapes and filters a
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -93,32 +94,43 @@ PURL_ONLY_ECOSYSTEMS: dict[str, str] = {
 UNMAPPED_MANAGERS: dict[str, str] = {
     "COMPOSER": "composer is not a package type computing_core's SBOM parser keeps",
 }
-#: An image ``platform`` prefix -> (OS package type, ``distro``). ``distro`` is the os-release ``ID`` Syft writes as
+#: An image ``platform`` name -> (OS package type, ``distro``). ``distro`` is the os-release ``ID`` Syft writes as
 #: the purl namespace, as computing_core's spec names the conventions (``amzn``, never ``amazon``; ``rhel``, never
 #: ``redhat``; ``ol``, never ``oracle``). botocore types ``platform`` as a free string with no enum (read: botocore
-#: 1.44.15 ``Platform``), so the prefixes are inferred from Inspector's supported operating systems and its
-#: documented ``AMAZON_LINUX_2`` example, and must be checked against live findings. A platform that matches none
-#: gives its OS packages no key (explicit over silent, Q85c). Matched longest prefix first.
+#: 1.44.15 ``Platform``), so the names are inferred from Inspector's supported operating systems and its
+#: documented ``AMAZON_LINUX_2`` example, and must be checked against live findings. A platform matches a row only
+#: when it is the name, or the name then ``_`` and a version (:data:`PLATFORM_VERSION`): ``RHELISH`` or
+#: ``UBUNTU_WINDOWS`` is no row. A platform that matches none gives its OS packages no key (explicit over silent,
+#: Q85c). Where a family is spelled two ways (``ORACLE_LINUX_9``, ``ORACLE_9``) each spelling is its own row.
 OS_DISTRIBUTIONS: tuple[tuple[str, str, str], ...] = (
     ("AMAZON_LINUX", "rpm", "amzn"),
     ("RHEL", "rpm", "rhel"),
     ("CENTOS", "rpm", "centos"),
+    ("ORACLE_LINUX", "rpm", "ol"),
     ("ORACLE", "rpm", "ol"),
-    ("ALMA", "rpm", "almalinux"),
+    ("ALMA_LINUX", "rpm", "almalinux"),
+    ("ALMALINUX", "rpm", "almalinux"),
+    ("ROCKY_LINUX", "rpm", "rocky"),
     ("ROCKY", "rpm", "rocky"),
     ("FEDORA", "rpm", "fedora"),
     ("SLES", "rpm", "sles"),
+    ("SUSE_LINUX", "rpm", "sles"),
     ("SUSE", "rpm", "sles"),
     ("OPENSUSE_LEAP", "rpm", "opensuse-leap"),
     ("OPENSUSE_TUMBLEWEED", "rpm", "opensuse-tumbleweed"),
     ("AZURE_LINUX", "rpm", "azurelinux"),
     ("CBL_MARINER", "rpm", "mariner"),
+    ("PHOTON_OS", "rpm", "photon"),
     ("PHOTON", "rpm", "photon"),
     ("DEBIAN", "deb", "debian"),
     ("UBUNTU", "deb", "ubuntu"),
+    ("ALPINE_LINUX", "apk", "alpine"),
     ("ALPINE", "apk", "alpine"),
     ("WOLFI", "apk", "wolfi"),
 )
+#: The version a platform may carry after its name and ``_``: a digit, then digits, ``_`` and ``.`` (``2023``,
+#: ``22_04``, ``15.7``). Anything else after the name is not that distribution.
+PLATFORM_VERSION = r"[0-9][0-9_.]*"
 #: Platform prefixes that name a family but not one distribution, and why each gets no key.
 UNPROVEN_PLATFORMS: dict[str, str] = {
     "OPENSUSE": "openSUSE without Leap or Tumbleweed names two distributions",
@@ -223,15 +235,19 @@ def image_digest_of(resource_type: str | None, resource_id: str | None) -> str |
 
 def os_distribution(platform: Any) -> tuple[str, str] | None:
     """``(OS package type, distro)`` of an image ``platform`` (``AMAZON_LINUX_2023`` -> ``("rpm", "amzn")``), or None
-    when the platform does not prove one distribution."""
+    when the platform does not prove one distribution: it must be a row's name, alone or followed by ``_`` and a
+    version, so an unknown platform that merely starts with a name fails closed."""
     if not isinstance(platform, str):
         return None
     upper = platform.upper()
-    return next(((ecosystem, distro) for prefix, ecosystem, distro in _OS_BY_LENGTH if upper.startswith(prefix)), None)
+    return next(((ecosystem, distro) for pattern, ecosystem, distro in _OS_PATTERNS if pattern.fullmatch(upper)), None)
 
 
-#: Longest prefix first, so ``OPENSUSE_LEAP`` is tried before a shorter prefix could claim it.
-_OS_BY_LENGTH = sorted(OS_DISTRIBUTIONS, key=lambda row: -len(row[0]))
+#: Each row's name, alone or followed by ``_`` and a version. Anchored at both ends, so no two rows match one platform.
+_OS_PATTERNS = [
+    (re.compile(re.escape(name) + rf"(?:_{PLATFORM_VERSION})?"), ecosystem, distro)
+    for name, ecosystem, distro in OS_DISTRIBUTIONS
+]
 
 
 def _purl_type(purl: str) -> str:
