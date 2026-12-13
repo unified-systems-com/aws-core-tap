@@ -42,11 +42,14 @@ dynamic = ["version"]
 # <0.17: 0.16.0 changes only source_package's key and the SBOM document transport (computing-core-tap #143, #145).
 # aws_core touches neither: `git grep -i "source_package\|sbom_document"` over this repo finds nothing, and every
 # "sbom" it finds is prose or the release-sbom workflow, so it installs beside 0.15 and 0.16 alike.
+# <0.18: 0.17.0 adds only one edge type, INDEXES_PLATFORM_IMAGE__computing_core (host -> host), with its spec section,
+# and no migration or key change (computing-core-tap PR 150). aws_core neither writes nor reads it:
+# `git grep -i "INDEXES_PLATFORM_IMAGE\|platform_image"` over this repo finds nothing, so it installs beside 0.17 too.
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
     "boto3==1.44.15",
     "botocore==1.44.15",
-    "computing-core-tap>=0.15.0,<0.17",
+    "computing-core-tap>=0.15.0,<0.18",
 ]
 
 [project.entry-points."tap.plugins"]
