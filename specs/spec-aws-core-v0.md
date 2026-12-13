@@ -2995,7 +2995,7 @@ but nothnig related to aws. full stop. rip out anything that was accidentally pu
 
 computing_core 0.13.3 still carries these conventions; computing_core 0.14.0 removes them. aws_core imports only
 generic names from computing_core (`HOST_TYPE`, `HOST_GROUP_TYPE` and their key entries, `OCI_DIGEST`, the
-`HostGroup` model), so it runs on both (`computing-core-tap>=0.13.3,<0.15`). On 0.14.0 computing_core no longer checks
+`HostGroup` model), so it ran on both; it now pins `computing-core-tap>=0.15.0,<0.17` (the package distro key, aws-core-tap#356). On 0.14.0 computing_core no longer checks
 an AWS group's shape, so aws_core's own check (`-4`) is the only one.
 
 #### Implementation

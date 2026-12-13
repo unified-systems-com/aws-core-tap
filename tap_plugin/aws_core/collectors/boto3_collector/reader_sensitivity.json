@@ -364,7 +364,7 @@
       "reader": "landing_zone",
       "sensitivity": {
         "status": "reviewed_none_known",
-        "basis": "Read the fields inspector.py sends for a vulnerable package of an ECR image finding (2026-11-20, aws-core-tap#261): ecosystem (a package-URL type mapped from packageManager and, for an OS package, the image's transient platform), name and version (vulnerablePackages[].name, version, release, epoch). No other package field is written; the file path stays on the Inspector finding."
+        "basis": "Read the fields inspector.py sends for a vulnerable package of an ECR image finding (2026-11-20, aws-core-tap#261): ecosystem (a package-URL type mapped from packageManager and, for an OS package, the image's transient platform), name and version (vulnerablePackages[].name, version, release, epoch). Re-read 2026-12-13 for the distro key (computing-core-tap v0.15.0; George, Q95/Q96): distro (the os-release ID the transient platform maps to, or the constant none for a language package) and, for a language package with a purl, the purl's namespace in the name (vulnerablePackages[].purl, a public package coordinate). No other package field is written; the file path stays on the Inspector finding."
       }
     },
     {
