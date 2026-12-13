@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.11.0](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.9...v0.11.0) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* package keys change, so the INSTALLS_PACKAGE and CARRIES_COMPLIANCE_FINDING edges aws_core wrote to computing_core packages now point at differently keyed nodes; a grid is reloaded rather than migrated (pre-users).
+
+### Features
+
+* key Inspector packages by distribution, on computing-core 0.15 ([361c96f](https://github.com/unified-systems-com/aws-core-tap/commit/361c96f0ca7294a715b762ee239fbb5165866fc0))
+
+
+### Bug Fixes
+
+* match an Inspector platform to a distribution only by name and version ([2c1b1af](https://github.com/unified-systems-com/aws-core-tap/commit/2c1b1af534d3ec026da0a95abe7f773fb634d300))
+
+
+### Documentation
+
+* README describes the reconcile path that is built, armed off by default ([60e9a5d](https://github.com/unified-systems-com/aws-core-tap/commit/60e9a5dd4c0175103c1f9dd22b19c1f30ad3fbdc))
+* README describes the reconcile path that is built, armed off by default ([c1bf8c6](https://github.com/unified-systems-com/aws-core-tap/commit/c1bf8c6dda456315a6d5b4337d2ffcf2a716366b))
+* say beside the arm command that reaping is experimental, unproven live, with no breaker ([2919ff1](https://github.com/unified-systems-com/aws-core-tap/commit/2919ff13dfdb270806099efc788e727d25639541))
+* state the computing-core pin the host-keys requirement now runs on ([b2766a9](https://github.com/unified-systems-com/aws-core-tap/commit/b2766a950f7725a1b42a9a95c4cb5c63c5aa8ce9))
+
 ## [0.10.9](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.8...v0.10.9) (2026-12-11)
 
 
