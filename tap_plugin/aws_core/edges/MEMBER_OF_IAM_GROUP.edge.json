@@ -1,0 +1,17 @@
+{
+  "slug": "MEMBER_OF_IAM_GROUP__aws_core",
+  "name": "Member Of IAM Group",
+  "description": "An IAM user is a member of an IAM group (user -> group): iam:AddUserToGroup, as the group's GetGroup, read to its last page, names its users (aws-core-tap#358). A reference, not containment: a user and a group each exist on their own, and a user can be in several groups. The group's member read is what the edge's authority claim rests on, so a user the group no longer names loses the edge and a group whose members could not be read claims nothing.",
+  "sources": [
+    "aws_core__aws_iam_user"
+  ],
+  "targets": [
+    "aws_core__aws_iam_group"
+  ],
+  "identity": {
+    "discriminators": []
+  },
+  "default_dimensions": {
+    "tap.computing.cloud": "aws"
+  }
+}

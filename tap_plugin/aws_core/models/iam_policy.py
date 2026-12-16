@@ -9,7 +9,7 @@ from tap_grid.models import BaseModel
 
 
 class IamPolicy(BaseModel):
-    """An AWS IAM policy document."""
+    """An AWS IAM customer-managed policy, with its default version's document."""
 
     ENTITY_TYPE: ClassVar[str] = "aws_core__aws_iam_policy"
     ENTITY_NAME: ClassVar[str] = "IAM Policy"
@@ -41,6 +41,7 @@ class IamPolicy(BaseModel):
         "default_version_id": {"type": ["string", "null"]},
         "attachment_count": {"type": ["integer", "null"]},
         "is_attachable": {"type": ["boolean", "null"]},
+        "policy_document": {"type": ["object", "null"]},
         "configuration": {"type": "object"},
         "tags": {"type": ["object", "null"]},
     }
@@ -54,6 +55,7 @@ class IamPolicy(BaseModel):
         "default_version_id": {"validation": "jsonschema", "schema": {"type": ["string", "null"]}},
         "attachment_count": {"validation": "jsonschema", "schema": {"type": ["integer", "null"]}},
         "is_attachable": {"validation": "jsonschema", "schema": {"type": ["boolean", "null"]}},
+        "policy_document": {"validation": "jsonschema", "schema": {"type": ["object", "null"]}},
         "configuration": {"validation": "jsonschema", "schema": {"type": "object"}},
         "tags": {"validation": "jsonschema", "schema": {"type": ["object", "null"]}},
     }
@@ -70,6 +72,10 @@ class IamPolicy(BaseModel):
     # How many principals the policy is attached to. NULL = not observed.
     attachment_count = models.IntegerField(null=True, blank=True, default=None)
     is_attachable = models.BooleanField(null=True, blank=True, default=None)
+    # The default version's document (GetPolicyVersion for default_version_id), as AWS returns it, URL-decoded to
+    # JSON; never evaluated (req-aws-core-iam-policy-documents-1). NULL = not read: the call was denied or failed, and
+    # the default_version hydrate slot in configuration says which.
+    policy_document = models.JSONField(null=True, blank=True, default=None)
     configuration = models.JSONField(default=dict, blank=True)
     tags = models.JSONField(null=True, blank=True, default=None)
 

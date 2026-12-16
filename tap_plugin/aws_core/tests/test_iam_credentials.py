@@ -234,7 +234,9 @@ def _model(entity_type: str) -> type:
 @pytest.mark.spec("req-aws-core-iam-credentials-3", "req-aws-core-contained-type-triple-1")
 class TestContainment:
     def test_the_walk_records_a_surface_for_every_containment_edge_the_user_declares(self) -> None:
-        assert tuple(_model(USER).CONTAINMENT_EDGES) == ic.CONTAINMENT_SURFACES[USER]
+        # The user also holds its inline policies, whose surfaces iam_inline_policies.py records (aws-core-tap#358).
+        credential_edges = tuple(e for e in _model(USER).CONTAINMENT_EDGES if e != "HOLDS_INLINE_POLICY__aws_core")
+        assert credential_edges == ic.CONTAINMENT_SURFACES[USER]
         assert set(ic.CONTAINMENT_SURFACES) == {USER}
 
     def test_each_edge_runs_from_the_user_to_its_one_type(self) -> None:

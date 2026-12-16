@@ -68,7 +68,7 @@ CODE_MODULES = (
 #: Modules whose reads go through a shared reader helper (``self.r.walk("inspector2", ...)``), which the per-function
 #: scan cannot see, and which therefore declare every operation they make as module-level literal tuples
 #: ``PAGINATED_OPERATIONS`` / ``SINGLE_OPERATIONS`` of ``(service, snake_operation)`` (aws-core-tap#261).
-DECLARED_OPERATION_MODULES = ("inspector.py", "iam_credentials.py")
+DECLARED_OPERATION_MODULES = ("inspector.py", "iam_credentials.py", "iam_inline_policies.py")
 _DECLARED_OPERATION_NAMES = frozenset({"PAGINATED_OPERATIONS", "SINGLE_OPERATIONS"})
 _CLIENT_CALLS = {"client_for", "client", "get_client", "_client", "make_client"}
 _OP_WORD = re.compile(r"^([a-z]+(_[a-z0-9]+)+|[A-Z][A-Za-z0-9]+)$")

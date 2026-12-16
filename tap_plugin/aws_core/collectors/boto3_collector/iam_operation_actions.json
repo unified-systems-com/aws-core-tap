@@ -3198,15 +3198,39 @@
    ],
    "dropped": []
   },
+  "iam:get_group": {
+   "actions": [
+    "iam:GetGroup"
+   ],
+   "dropped": []
+  },
+  "iam:get_group_policy": {
+   "actions": [
+    "iam:GetGroupPolicy"
+   ],
+   "dropped": []
+  },
   "iam:get_login_profile": {
    "actions": [
     "iam:GetLoginProfile"
    ],
    "dropped": []
   },
+  "iam:get_policy_version": {
+   "actions": [
+    "iam:GetPolicyVersion"
+   ],
+   "dropped": []
+  },
   "iam:get_role": {
    "actions": [
     "iam:GetRole"
+   ],
+   "dropped": []
+  },
+  "iam:get_role_policy": {
+   "actions": [
+    "iam:GetRolePolicy"
    ],
    "dropped": []
   },
@@ -3219,6 +3243,12 @@
   "iam:get_user": {
    "actions": [
     "iam:GetUser"
+   ],
+   "dropped": []
+  },
+  "iam:get_user_policy": {
+   "actions": [
+    "iam:GetUserPolicy"
    ],
    "dropped": []
   },
@@ -3243,6 +3273,12 @@
   "iam:list_attached_user_policies": {
    "actions": [
     "iam:ListAttachedUserPolicies"
+   ],
+   "dropped": []
+  },
+  "iam:list_group_policies": {
+   "actions": [
+    "iam:ListGroupPolicies"
    ],
    "dropped": []
   },
@@ -3276,6 +3312,12 @@
    ],
    "dropped": []
   },
+  "iam:list_role_policies": {
+   "actions": [
+    "iam:ListRolePolicies"
+   ],
+   "dropped": []
+  },
   "iam:list_role_tags": {
    "actions": [
     "iam:ListRoleTags"
@@ -3303,6 +3345,12 @@
   "iam:list_ssh_public_keys": {
    "actions": [
     "iam:ListSSHPublicKeys"
+   ],
+   "dropped": []
+  },
+  "iam:list_user_policies": {
+   "actions": [
+    "iam:ListUserPolicies"
    ],
    "dropped": []
   },

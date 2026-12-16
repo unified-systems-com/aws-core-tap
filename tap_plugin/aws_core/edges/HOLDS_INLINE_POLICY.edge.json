@@ -1,0 +1,19 @@
+{
+  "slug": "HOLDS_INLINE_POLICY__aws_core",
+  "name": "Holds Inline Policy",
+  "description": "An IAM user, role or group holds an inline policy (principal -> policy): iam:PutUserPolicy / iam:PutRolePolicy / iam:PutGroupPolicy, as ListUserPolicies / ListRolePolicies / ListGroupPolicies name it. Containment: an inline policy is embedded in exactly one principal and goes when the principal does; when a complete listing of the principal no longer names it, it is a retirement candidate for its falsifier (aws-core-tap#358). A managed policy attached to a principal is ATTACHES_POLICY, not this.",
+  "sources": [
+    "aws_core__aws_iam_user",
+    "aws_core__aws_iam_role",
+    "aws_core__aws_iam_group"
+  ],
+  "targets": [
+    "aws_core__aws_iam_inline_policy"
+  ],
+  "identity": {
+    "discriminators": []
+  },
+  "default_dimensions": {
+    "tap.computing.cloud": "aws"
+  }
+}

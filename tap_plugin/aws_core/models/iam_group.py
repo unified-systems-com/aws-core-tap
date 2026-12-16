@@ -12,7 +12,8 @@ class IamGroup(BaseModel):
     """An AWS IAM group.
 
     A group has no tag operations in IAM (the service defines no ListGroupTags), so ``tags`` is always ``{}``.
-    Its members are users and are read through the group, not stored here."""
+    Its members are read through the group (``GetGroup``) and are the users' ``MEMBER_OF_IAM_GROUP`` edges to it, not a
+    field here."""
 
     ENTITY_TYPE: ClassVar[str] = "aws_core__aws_iam_group"
     ENTITY_NAME: ClassVar[str] = "IAM Group"
@@ -22,6 +23,16 @@ class IamGroup(BaseModel):
     # Identity (req-grid-entity-natural-key): The group's ARN: a group name is unique only within an account.
     NATURAL_KEY: ClassVar[tuple[str, ...]] = ("group_arn",)
     ARN_RESOURCE: ClassVar[str | None] = "iam:group"
+    # Containment (req-aws-core-iam-policy-documents, aws-core-tap#358): the principal holds its inline policies. An
+    # inline policy exists only as part of one principal, so a complete List*Policies of it that no longer names one
+    # makes it a retirement candidate for its falsifier, and it goes with the principal.
+    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
+        {
+            "nodes": [{"type": "aws_core__aws_iam_inline_policy"}],
+            "edges": [{"type": "HOLDS_INLINE_POLICY__aws_core"}],
+        },
+    ]
+    CONTAINMENT_EDGES: ClassVar[tuple[str, ...]] = ("HOLDS_INLINE_POLICY__aws_core",)
     # Event time (req-grid-entity-event-time, req-aws-core-models-5): when AWS created it (ListGroups
     # Groups[].CreateDate, a botocore timestamp), read from configuration['CreateDate'], where the collector stores it
     # as AWS sent it. AWS states no end for it.

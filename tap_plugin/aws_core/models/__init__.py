@@ -411,6 +411,7 @@ from tap_plugin.aws_core.models.guardduty_publishing_destination import Guarddut
 from tap_plugin.aws_core.models.guardduty_threat_intel_set import GuarddutyThreatIntelSet
 from tap_plugin.aws_core.models.iam_access_key import IamAccessKey
 from tap_plugin.aws_core.models.iam_group import IamGroup
+from tap_plugin.aws_core.models.iam_inline_policy import IamInlinePolicy
 from tap_plugin.aws_core.models.iam_instance_profile import IamInstanceProfile
 from tap_plugin.aws_core.models.iam_oidc_provider import IamOidcProvider
 from tap_plugin.aws_core.models.iam_policy import IamPolicy
@@ -1418,6 +1419,7 @@ __all__ = [
     "GuarddutyThreatIntelSet",
     "IamAccessKey",
     "IamGroup",
+    "IamInlinePolicy",
     "IamInstanceProfile",
     "IamOidcProvider",
     "IamPolicy",

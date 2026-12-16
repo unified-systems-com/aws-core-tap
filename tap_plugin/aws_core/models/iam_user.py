@@ -23,7 +23,8 @@ class IamUser(BaseModel):
     # Containment (req-aws-core-iam-credentials, aws-core-tap#282): the user holds its credentials, one edge type per
     # credential type, so each listing's completeness is stated on its own (a run can say "access keys were read to
     # the end" without saying anything about SSH keys). A credential a complete listing of its user no longer names is
-    # a retirement candidate, judged by that type's falsifier.
+    # a retirement candidate, judged by that type's falsifier. The user holds its inline policies the same way
+    # (req-aws-core-iam-policy-documents, aws-core-tap#358).
     OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "aws_core__aws_iam_access_key"}], "edges": [{"type": "HOLDS_ACCESS_KEY__aws_core"}]},
         {
@@ -38,12 +39,17 @@ class IamUser(BaseModel):
             "nodes": [{"type": "aws_core__aws_iam_service_specific_credential"}],
             "edges": [{"type": "HOLDS_SERVICE_CREDENTIAL__aws_core"}],
         },
+        {
+            "nodes": [{"type": "aws_core__aws_iam_inline_policy"}],
+            "edges": [{"type": "HOLDS_INLINE_POLICY__aws_core"}],
+        },
     ]
     CONTAINMENT_EDGES: ClassVar[tuple[str, ...]] = (
         "HOLDS_ACCESS_KEY__aws_core",
         "HOLDS_SSH_PUBLIC_KEY__aws_core",
         "HOLDS_SIGNING_CERTIFICATE__aws_core",
         "HOLDS_SERVICE_CREDENTIAL__aws_core",
+        "HOLDS_INLINE_POLICY__aws_core",
     )
     # Event time (req-grid-entity-event-time, req-aws-core-models-5): when AWS created it (GetUser User.CreateDate, a
     # botocore timestamp), read from configuration['_hydrate']['user']['data']['User']['CreateDate'], where the

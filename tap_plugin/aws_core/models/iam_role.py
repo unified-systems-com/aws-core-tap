@@ -19,6 +19,16 @@ class IamRole(BaseModel):
     # Identity (req-grid-entity-natural-key): The role's ARN, the boto3 collector's identity for it.
     NATURAL_KEY: ClassVar[tuple[str, ...]] = ("role_arn",)
     ARN_RESOURCE: ClassVar[str | None] = "iam:role"
+    # Containment (req-aws-core-iam-policy-documents, aws-core-tap#358): the principal holds its inline policies. An
+    # inline policy exists only as part of one principal, so a complete List*Policies of it that no longer names one
+    # makes it a retirement candidate for its falsifier, and it goes with the principal.
+    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
+        {
+            "nodes": [{"type": "aws_core__aws_iam_inline_policy"}],
+            "edges": [{"type": "HOLDS_INLINE_POLICY__aws_core"}],
+        },
+    ]
+    CONTAINMENT_EDGES: ClassVar[tuple[str, ...]] = ("HOLDS_INLINE_POLICY__aws_core",)
     # Event time (req-grid-entity-event-time, req-aws-core-models-5): when AWS created it (GetRole CreateDate, a
     # botocore timestamp), read from configuration['_hydrate']['role']['data']['Role']['CreateDate'], where the
     # collector stores it as AWS sent it. AWS states no end for it.

@@ -91,6 +91,8 @@ class TestGroups:
                 "IsTruncated": False,
             },
             "get_account_summary": {"SummaryMap": {"Groups": 2}},
+            # Members, read from the group side (aws-core-tap#358); the membership tests are in test_iam_policy_documents.py.
+            "get_group": {"Group": {}, "Users": [], "IsTruncated": False},
             "list_attached_group_policies": {
                 "AttachedPolicies": [
                     {"PolicyName": "ro", "PolicyArn": AWS_POLICY_ARN},
@@ -106,12 +108,12 @@ class TestGroups:
         assert [i["GroupName"] for i in items] == ["admins", "devs"]
         assert (walk.complete, walk.count, walk.count_reported, walk.admitted) == (True, 2, 2, True)
         assert items[0]["_attached_policy_arns"] == sorted([AWS_POLICY_ARN, POLICY_ARN])
-        assert items[0][EDGE_READS] == {"_attached_policy_arns": COMPLETE}
+        assert items[0][EDGE_READS] == {"_attached_policy_arns": COMPLETE, "_member_user_arns": COMPLETE}
 
     def test_an_unreadable_attachment_list_is_not_an_empty_one(self) -> None:
         items, _ = _run(iam_groups_listed, self._iam(list_attached_group_policies=_denied("ListAttachedGroupPolicies")))
         assert items[0]["_attached_policy_arns"] is None
-        assert items[0][EDGE_READS] == {"_attached_policy_arns": FAILED}
+        assert items[0][EDGE_READS] == {"_attached_policy_arns": FAILED, "_member_user_arns": COMPLETE}
 
     def test_a_group_with_no_attachments_reads_as_an_empty_list(self) -> None:
         items, _ = _run(iam_groups_listed, self._iam(list_attached_group_policies={"AttachedPolicies": []}))
@@ -407,8 +409,12 @@ class TestDeclarations:
         for entity_type in self.NEW:
             for rule in _entry(entity_type)["edges"]:
                 edge = _edge_json(rule["edge_type"])
-                assert entity_type in edge["sources"], (entity_type, rule["edge_type"])
-                assert rule["target_type"] in edge["targets"], (entity_type, rule["edge_type"])
+                # An inbound rule's edge runs from the far node to this one (MEMBER_OF_IAM_GROUP: user -> group).
+                source, target = (
+                    (rule["target_type"], entity_type) if rule["direction"] == "inbound" else (entity_type, rule["target_type"])
+                )
+                assert source in edge["sources"], (entity_type, rule["edge_type"])
+                assert target in edge["targets"], (entity_type, rule["edge_type"])
 
     def test_each_containment_edge_runs_from_the_account_to_its_type(self) -> None:
         for entity_type in (GROUP, PROFILE, SAML, CERT):
