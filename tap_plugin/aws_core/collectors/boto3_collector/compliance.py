@@ -148,24 +148,35 @@ def vuln_id_of(vulnerability_id: str | None, related: Sequence[str] | None) -> s
     return first or vulnerability_id or None
 
 
-def _cvss_rank(entry: Mapping[str, Any]) -> tuple[int, tuple[int, ...]] | None:
-    """NVD 3.x first, then any other 3.x (the vendor's), then 2.x; the highest version first within a rank. A 4.x or
-    unversioned entry is not ranked: the ruling names these three, and the node's single slot has no room for more."""
+#: The CVSS major versions ranked, newest first (ruling on aws-core-tap#289). A major version outside these is not
+#: ranked: the ruling names these three, and guessing where an unknown one sits would be a silent choice.
+CVSS_MAJORS: tuple[int, ...] = (4, 3, 2)
+
+#: The vulnerability's one CVSS slot: filled when any of these four fields is non-null. compliance_core states the
+#: same rule (``req-compliance-core-vulnerability-7``, ``CVSS_SLOT_FIELDS`` in ``compliance_vulnerability.py``); it is
+#: repeated here because aws_core never imports compliance_core (``req-aws-landing-zone-inspector-compliance-2``).
+CVSS_SLOT: tuple[str, ...] = ("cvss_score", "cvss_vector", "cvss_version", "cvss_source")
+
+
+def _cvss_rank(entry: Mapping[str, Any]) -> tuple[int, int, tuple[int, ...]] | None:
+    """The newest major version first (4, then 3, then 2); within a major version NVD's entry before any other (the
+    vendor's); the highest minor version first after that. Only a scored entry with a vector ranks, so the chosen
+    entry is always scored. A major version outside :data:`CVSS_MAJORS`, or an unversioned entry, is not ranked."""
     version = str(entry.get("version") or "")
     score, vector = entry.get("baseScore"), entry.get("scoringVector")
     if isinstance(score, bool) or not isinstance(score, (int, float)) or not isinstance(vector, str) or not vector:
         return None
     parts = tuple(int(p) for p in re.findall(r"\d+", version))
-    if not parts:
+    if not parts or parts[0] not in CVSS_MAJORS:
         return None
     nvd = str(entry.get("source") or "").upper() == "NVD"
-    if parts[0] == 3:
-        rank = 0 if nvd else 1
-    elif parts[0] == 2:
-        rank = 2
-    else:
-        return None
-    return rank, tuple(-p for p in parts)
+    return CVSS_MAJORS.index(parts[0]), 0 if nvd else 1, tuple(-p for p in parts[1:])
+
+
+def cvss_slot_filled(values: Mapping[str, Any]) -> bool:
+    """Whether a vulnerability's CVSS slot is filled: any of its four ``cvss_*`` fields is non-null. A filled slot is
+    never overwritten, so a vector another writer stored without a score is kept (``req-compliance-core-vulnerability-8``)."""
+    return any(values.get(name) is not None for name in CVSS_SLOT)
 
 
 def choose_cvss(entries: Iterable[Mapping[str, Any]] | None) -> dict[str, Any] | None:
@@ -199,7 +210,8 @@ def concerns_properties(fix_available: str | None, packages: Sequence[Mapping[st
 
 @dataclass(frozen=True)
 class HeldVulnerability:
-    """A live vulnerability the grid holds: its id, its aliases and whether its CVSS slot is filled."""
+    """A live vulnerability the grid holds: its id, its aliases and whether its CVSS slot is filled (any of the four
+    ``cvss_*`` fields set, :func:`cvss_slot_filled`)."""
 
     vuln_id: str
     aliases: tuple[str, ...]
@@ -406,12 +418,13 @@ def held_vulnerabilities(names: Iterable[str]) -> list[HeldVulnerability]:
     wanted = {n for n in names if n}
     if not wanted:
         return []
-    rows = model.objects.filter(Q(vuln_id__in=wanted) | Q(aliases__has_any_keys=sorted(wanted))).values_list("vuln_id", "aliases", "cvss_score")
+    rows = model.objects.filter(Q(vuln_id__in=wanted) | Q(aliases__has_any_keys=sorted(wanted))).values("vuln_id", "aliases", *CVSS_SLOT)
     out = []
-    for vuln_id, aliases, score in rows:
-        aliases = tuple(str(a) for a in aliases or ())
+    for held in rows:
+        vuln_id = held["vuln_id"]
+        aliases = tuple(str(a) for a in held["aliases"] or ())
         if vuln_id in wanted or wanted.intersection(aliases):
-            out.append(HeldVulnerability(str(vuln_id), aliases, score is not None))
+            out.append(HeldVulnerability(str(vuln_id), aliases, cvss_slot_filled(held)))
     return out
 
 
@@ -434,6 +447,7 @@ __all__ = [
     "HeldVulnerability",
     "Projection",
     "choose_cvss",
+    "cvss_slot_filled",
     "concerns_properties",
     "enabled",
     "held_vulnerabilities",
