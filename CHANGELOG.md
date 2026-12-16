@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.11.1](https://github.com/unified-systems-com/aws-core-tap/compare/v0.11.0...v0.11.1) (2026-12-16)
+
+
+### Features
+
+* IAM policy documents, inline policies and group membership ([c3afc24](https://github.com/unified-systems-com/aws-core-tap/commit/c3afc24f7cfa738db0c4effb799562a00fd8d4d5))
+* IAM policy documents, inline policies and group membership ([39ce7ac](https://github.com/unified-systems-com/aws-core-tap/commit/39ce7acd03828358754484c98f8570af40aa88a4))
+
+
+### Bug Fixes
+
+* keep a JSON policy document's percent sequences; fail the walk on a short principal listing ([d117391](https://github.com/unified-systems-com/aws-core-tap/commit/d117391c1e1ad931fdf3165a04ac26ed126fa201))
+* rank Inspector CVSS newest major version first, and count any CVSS field as a filled slot ([a5770d9](https://github.com/unified-systems-com/aws-core-tap/commit/a5770d9889b1e10f524a4464e95789c3de4b6165))
+* rank Inspector CVSS newest major version first; a slot is filled when any CVSS field is set ([58ba455](https://github.com/unified-systems-com/aws-core-tap/commit/58ba455808bfb0f5e9c482eb9a327c7e6ff08380))
+* the inline policy falsifier refuses a principal type its own ARN does not name ([11dca1c](https://github.com/unified-systems-com/aws-core-tap/commit/11dca1c29084314fab1d6200c0e950559c07b933))
+
 ## [0.11.0](https://github.com/unified-systems-com/aws-core-tap/compare/v0.10.9...v0.11.0) (2026-12-13)
 
 
