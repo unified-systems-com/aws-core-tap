@@ -291,9 +291,13 @@ def test_the_baseline_creates_every_model_in_one_bulk_operation():
     assert all(isinstance(op, CreateModel) for op in migration.operations[0].operations)
     assert ("tap_grid", "0001_baseline") in migration.dependencies
     assert not getattr(migration, "replaces", None)
+    from django.db.migrations.loader import MigrationLoader
+
     shipped = sorted(p.stem for p in (Path(__file__).resolve().parent.parent / "migrations").glob("[0-9]*.py"))
     assert shipped[0] == "0001_baseline"
+    # Django's own loader reads the app's migrations from disk; no database is consulted.
+    on_disk = MigrationLoader(None, ignore_no_migrations=True).disk_migrations
     for previous, name in zip(shipped, shipped[1:], strict=False):
-        later = importlib.import_module(f"tap_plugin.aws_core.migrations.{name}").Migration
+        later = on_disk[("aws_core", name)]
         assert ("aws_core", previous) in later.dependencies, name
         assert not getattr(later, "replaces", None), name
