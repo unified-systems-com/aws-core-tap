@@ -635,9 +635,17 @@ Inspector row is still collected.
   id in `relatedVulnerabilities`, else the id as given (the grype rule). Before one is minted it is looked up
   under that id as a `vuln_id` **or an alias** of a live vulnerability; one found is linked to and keeps its
   own `vuln_id`; two found is ambiguous and that finding is not projected (a warning names it). A new one is
-  created with its `aliases` = the Inspector id when it differs. **CVSS is filled only when the node has none**
-  (`cvss_score` null): Inspector's entries are ranked NVD 3.x, then any other 3.x (the vendor's), then 2.x, the
-  highest version first within a rank, and the chosen entry's score, vector, version and source are written.
+  created with its `aliases` = the Inspector id when it differs. **CVSS is filled only when the node's slot is
+  empty**: the four `cvss_*` fields are one slot, filled when any of them is non-null
+  (`req-compliance-core-vulnerability-7`), and a filled slot is never overwritten (`-8`), so a vector another
+  writer stored without a score is kept. aws_core repeats that four-field check (`compliance.cvss_slot_filled`)
+  rather than importing compliance_core's helper, because it never imports compliance_core (`-2` below).
+  Inspector's entries are ranked the newest major version first, 4.x, then 3.x, then 2.x
+  (`req-compliance-core-vulnerability-9`); within a major version NVD's entry before any other source's (the
+  vendor's), then the highest minor version first. Only an entry with a score and a vector ranks, so the chosen
+  entry is always scored (Inspector sends a score with every vector); a major version outside 4, 3 and 2, or an
+  entry with no version, is not ranked. The chosen entry's score, vector, version and source are written. Ruled
+  on aws-core-tap#289, reported with a proposed fix by Sam Aydlette.
   The full list stays on the aws_core row. Inspector's EPSS and exploit flags are **not** written: its EPSS has
   no date (`req-compliance-core-vulnerability-5` needs one) and vuln_mosaic owns EPSS and KEV. The adjusted
   Inspector score stays on the aws_core finding: it is a fact about this resource, not about the CVE. The
@@ -674,7 +682,7 @@ Inspector row is still collected.
 | req-aws-landing-zone-inspector-compliance-3 | Readiness Fails Loud | Proposed | Self-test fails when the option is on and compliance_core is missing, too old or lacks a needed type, field or edge; at run start the same failure collects the AWS data, skips the projection and records the reason as an error. | |
 | req-aws-landing-zone-inspector-compliance-4 | Projected From Stored Rows | Proposed | The projection reads stored rows, so a row collected before the option was on is projected on the first run after. | |
 | req-aws-landing-zone-inspector-compliance-5 | The Neutral Shape | Proposed | Each projected package row is one `compliance_finding` (`aws_inspector`, finding ARN), a `CONCERNS_COMPLIANCE_VULNERABILITY` to the vulnerability chosen and looked up as above with `fixed_versions` and `fix_state` as mapped, and a carrier edge; a code row is the finding and its carrier edge only, with no vulnerability node or `CONCERNS` edge. | Q124b. |
-| req-aws-landing-zone-inspector-compliance-6 | CVSS Only When Empty | Proposed | A vulnerability with a CVSS score keeps it; one without gets Inspector's top-ranked entry with its vector; EPSS, exploit flags and the adjusted score are never written to the vulnerability. | |
+| req-aws-landing-zone-inspector-compliance-6 | CVSS Only When Empty | Proposed | A vulnerability whose CVSS slot is filled (any of `cvss_score`, `cvss_vector`, `cvss_version`, `cvss_source` non-null) keeps it, a vector stored without a score included; one with an empty slot gets Inspector's top-ranked scored entry with its vector, ranked newest major version first (4, 3, 2) and NVD before any other source within a version; EPSS, exploit flags and the adjusted score are never written to the vulnerability. | aws-core-tap#289; `req-compliance-core-vulnerability-7`, `-8`, `-9`. |
 | req-aws-landing-zone-inspector-compliance-7 | Resolved Only On A Closed Read | Proposed | A neutral finding is `resolved` only when its row is CLOSED; a row a truncated read did not return stays as it was. | |
 | req-aws-landing-zone-inspector-compliance-8 | Found On The Instance's Host | Implemented | A row whose resource is an EC2 instance writes one `FOUND_ON_COMPLIANCE_TARGET` from its finding to the `(aws-ec2, instance id)` host, named by key and never created; no other resource type writes one; readiness fails while the option is on and compliance_core does not register the edge. | George chose option a of atc2 Q7 (2026-12-10); aws-core-tap#340. `tests/test_found_on.py` |
 

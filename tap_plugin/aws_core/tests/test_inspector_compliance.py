@@ -38,6 +38,8 @@ INSTANCE_ID = "i-0abc1234def567890"
 REPO_ARN = f"arn:{PARTITION}:ecr:{REGION}:{ACCOUNT}:repository/team/app"
 NVD31 = {"baseScore": 7.5, "scoringVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N", "version": "3.1", "source": "NVD"}
 VENDOR31 = {"baseScore": 6.1, "scoringVector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N", "version": "3.1", "source": "UBUNTU_CVE"}
+NVD40 = {"baseScore": 9.3, "scoringVector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N", "version": "4.0", "source": "NVD"}
+VENDOR40 = {"baseScore": 8.7, "scoringVector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N", "version": "4.0", "source": "UBUNTU_CVE"}
 NVD2 = {"baseScore": 5.0, "scoringVector": "AV:N/AC:L/Au:N/C:P/I:N/A:N", "version": "2.0", "source": "NVD"}
 
 
@@ -94,7 +96,7 @@ def test_the_vulnerability_id_rule(given: Any, related: Any, expected: Any) -> N
 
 
 @pytest.mark.spec("req-aws-landing-zone-inspector-compliance-6")
-def test_cvss_prefers_nvd_3_then_vendor_3_then_2_with_the_vector() -> None:
+def test_cvss_ranks_the_newest_major_version_first_then_nvd_with_the_vector() -> None:
     assert choose_cvss([NVD2, VENDOR31, NVD31]) == {
         "cvss_score": 7.5,
         "cvss_vector": NVD31["scoringVector"],
@@ -104,9 +106,46 @@ def test_cvss_prefers_nvd_3_then_vendor_3_then_2_with_the_vector() -> None:
     assert choose_cvss([NVD2, VENDOR31])["cvss_source"] == "UBUNTU_CVE"
     assert choose_cvss([NVD2])["cvss_version"] == "2.0"
     nvd30 = {**NVD31, "version": "3.0", "baseScore": 7.0}
-    assert choose_cvss([nvd30, NVD31])["cvss_version"] == "3.1", "the highest version first within a rank"
-    assert choose_cvss([{**NVD31, "version": "4.0"}]) is None
+    assert choose_cvss([nvd30, NVD31])["cvss_version"] == "3.1", "the highest minor version first within a source"
+    assert choose_cvss([VENDOR31, nvd30])["cvss_source"] == "NVD", "NVD before the vendor within a major version"
     assert choose_cvss([]) is None and choose_cvss(None) is None
+
+
+@pytest.mark.spec("req-aws-landing-zone-inspector-compliance-6")
+def test_a_cvss_4_entry_ranks_above_3_and_2_nvd_first() -> None:
+    assert choose_cvss([NVD2, NVD31, VENDOR40]) == {
+        "cvss_score": 8.7,
+        "cvss_vector": VENDOR40["scoringVector"],
+        "cvss_version": "4.0",
+        "cvss_source": "UBUNTU_CVE",
+    }, "a vendor 4.0 entry outranks NVD 3.1: the major version decides first"
+    assert choose_cvss([VENDOR40, NVD40, NVD31])["cvss_source"] == "NVD", "NVD before the vendor within 4.x"
+
+
+@pytest.mark.spec("req-aws-landing-zone-inspector-compliance-6")
+def test_only_a_scored_entry_of_a_ranked_major_version_is_chosen() -> None:
+    unscored = {key: value for key, value in NVD40.items() if key != "baseScore"}
+    assert choose_cvss([unscored, NVD31])["cvss_version"] == "3.1", "an unscored 4.0 entry is passed over"
+    assert choose_cvss([unscored]) is None
+    assert choose_cvss([{**NVD31, "version": "5.0"}]) is None, "a major version the ruling does not name is not ranked"
+    assert choose_cvss([{**NVD31, "version": ""}]) is None
+
+
+@pytest.mark.spec("req-aws-landing-zone-inspector-compliance-6")
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"cvss_score": 9.8},
+        {"cvss_vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"},
+        {"cvss_version": "4.0"},
+        {"cvss_source": "GHSA"},
+    ],
+)
+def test_the_cvss_slot_is_filled_when_any_of_its_four_fields_is_set(values: dict[str, Any]) -> None:
+    empty = {"cvss_score": None, "cvss_vector": None, "cvss_version": None, "cvss_source": None}
+    assert compliance.cvss_slot_filled({**empty, **values}) is True
+    assert compliance.cvss_slot_filled(empty) is False
+    assert compliance.cvss_slot_filled({}) is False
 
 
 @pytest.mark.spec("req-aws-landing-zone-inspector-compliance-5")
@@ -334,6 +373,26 @@ def test_held_vulnerabilities_are_found_by_id_or_alias_without_reading_other_row
     assert "?|" in queries.captured_queries[-1]["sql"]
     assert [v.vuln_id for v in held_vulnerabilities(["CVE-2026-0044"])] == ["CVE-2026-0044"]
     assert held_vulnerabilities(["CVE-2026-9999"]) == []
+
+
+@pytest.mark.django_db
+@requires_compliance_core
+@pytest.mark.spec("req-aws-landing-zone-inspector-compliance-6")
+def test_a_vector_another_writer_stored_without_a_score_is_never_overwritten() -> None:
+    """A v4 advisory vector carries no score; the slot is still filled, so the projection leaves it as it is."""
+    from tap_grid.registry import get_model_class
+    from tap_grid.services import create_node
+
+    vector = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
+    create_node(VULNERABILITY, {"vuln_id": "CVE-2026-0001", "cvss_vector": vector, "cvss_version": "4.0"})
+    [held] = compliance.held_vulnerabilities(["CVE-2026-0001"])
+    assert held.has_cvss is True
+    create_node("aws_core__aws_ec2_instance", {"name": "i", "instance_id": INSTANCE_ID})
+    _inspector_row(1)
+    collector = _collector()
+    assert collector._project_inspector_findings({"inspector_compliance_findings": True}, ACCOUNT) is None
+    stored = get_model_class(VULNERABILITY).objects.get(vuln_id="CVE-2026-0001")
+    assert (stored.cvss_vector, stored.cvss_version, stored.cvss_score, stored.cvss_source) == (vector, "4.0", None, None)
 
 
 @pytest.mark.django_db
