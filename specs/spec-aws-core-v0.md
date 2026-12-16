@@ -1112,8 +1112,9 @@ List/Get reads, and never `GetAccountAuthorizationDetails`.
 **The customer-managed policy's document.** The policy entry reads `GetPolicyVersion` for the version
 `ListPolicies` names as `DefaultVersionId` (a hydrate op, slot `default_version`). The document lands on the existing
 `aws_iam_policy` node as `policy_document`, stored as AWS returns it and URL-decoded to JSON
-(`iam_inline_policies.decoded_document`). botocore already decodes it to a dict, and a raw URL-encoded string is
-decoded here; neither form is normalised. It is `null` when the call was denied or failed, and the slot's status
+(`iam_inline_policies.decoded_document`). botocore already decodes it to a dict. A string is parsed as JSON first
+and URL-decoded only when that fails, so a percent sequence inside a JSON document is kept. Neither form is
+normalised. It is `null` when the call was denied or failed, and the slot's status
 (`denied`, `error`) says which, so "not read" is never "no document". It is also `null`, with no call made, when the
 listing named no default version. The document is moved out of the hydrate slot, so the node does not carry it twice.
 AWS-managed policies are not this account's and are not collected (unchanged).
@@ -1141,6 +1142,9 @@ completeness surface after import, the principal node as the subject (`req-aws-c
 - a denied, failed or short listing is incomplete with its reason and contributes no items, so it never reads as
   "no inline policies";
 - a reader that did not finish leaves every surface not admitted;
+- a `ListUsers`, `ListRoles` or `ListGroups` whose final page still says there is more fails the entry, which the run
+  reports as not read: the principals it did not return would otherwise have no surface and no items, a gap nothing
+  else would show;
 - a policy the listing named and `Get` then answered `NoSuchEntity` for was deleted in between: it is dropped, and
   the listing is not admitted.
 
@@ -1188,9 +1192,9 @@ are declared `personal_data`, as the existing IAM user entry does.
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-core-iam-policy-documents-1 | Managed Policy Document | Proposed | Each customer-managed policy carries `policy_document`: its default version's document from `GetPolicyVersion(PolicyArn, VersionId=DefaultVersionId)`, a JSON object, URL-decoded when AWS sent a string. A denied or failed call leaves it `null`, with the slot's status saying which; a policy with no default version is `null` and no call is made. The document is not kept a second time in the hydrate slot. | `tests/test_iam_policy_documents.py::TestManagedPolicyDocument`. |
+| req-aws-core-iam-policy-documents-1 | Managed Policy Document | Proposed | Each customer-managed policy carries `policy_document`: its default version's document from `GetPolicyVersion(PolicyArn, VersionId=DefaultVersionId)`, a JSON object; a string is parsed as JSON first and URL-decoded only when that fails. A denied or failed call leaves it `null`, with the slot's status saying which; a policy with no default version is `null` and no call is made. The document is not kept a second time in the hydrate slot. | `tests/test_iam_policy_documents.py::TestManagedPolicyDocument`. |
 | req-aws-core-iam-policy-documents-2 | Inline Policy Nodes | Proposed | Every user's, role's and group's inline policies are `aws_iam_inline_policy` nodes keyed `(principal_arn, policy_name)`, carrying `principal_type`, `principal_name` and `policy_document` (`null` when its `Get` was denied or failed), with no event time and `tags` `{}`. | `tests/test_iam_policy_documents.py::TestInlineWalk`, `::TestReaders`. |
-| req-aws-core-iam-policy-documents-3 | Contained Per Principal, Surface Per Listing | Proposed | The principal contains each inline policy through `HOLDS_INLINE_POLICY`; every observed principal records one surface; a principal with none is complete-empty; a denied, failed or short listing is incomplete and contributes no items; a policy `Get` answers `NoSuchEntity` for is dropped and leaves the listing not admitted; a reader that did not finish leaves its surfaces not admitted. | `tests/test_iam_policy_documents.py::TestInlineWalk`, `::TestContainment`. |
+| req-aws-core-iam-policy-documents-3 | Contained Per Principal, Surface Per Listing | Proposed | The principal contains each inline policy through `HOLDS_INLINE_POLICY`; every observed principal records one surface; a principal with none is complete-empty; a denied, failed or short listing is incomplete and contributes no items; a policy `Get` answers `NoSuchEntity` for is dropped and leaves the listing not admitted; a reader that did not finish leaves its surfaces not admitted; a principal listing whose final page says there is more fails the entry. | `tests/test_iam_policy_documents.py::TestInlineWalk`, `::TestContainment`. |
 | req-aws-core-iam-policy-documents-4 | Group Membership From GetGroup | Proposed | Each group's members are read with `GetGroup`, paginated to the end; each member user gets one `MEMBER_OF_IAM_GROUP` edge to the group; only the members' ARNs are kept; a failed read is `failed` and a read whose last page says more is `partial`, in both `_member_read` and the edge rule's read status, never `complete`. | `tests/test_iam_policy_documents.py::TestGroupMembership`. |
 | req-aws-core-iam-policy-documents-5 | Inline Policy Falsifier | Proposed | The falsifier answers present, dropped and forbidden from the principal's `List*Policies`, refuses before any call when the row's principal name, ARN or account disagree, treats a gone principal as undetermined, and reaches the GovCloud endpoint for a GovCloud ARN. | `tests/test_iam_policy_documents.py::TestFalsifier`. |
 | req-aws-core-iam-policy-documents-6 | Read Policy Gains The Eight Reads Only | Proposed | The generated read policy grants `iam:GetPolicyVersion`, `iam:GetGroup` and the six inline List/Get actions, and still grants neither `iam:GetAccountAuthorizationDetails` nor any write. | `tests/test_iam_policy_documents.py::TestPolicy`. |

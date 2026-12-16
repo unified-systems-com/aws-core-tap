@@ -41,7 +41,7 @@ from .authority import COMPLETE, FAILED, PARTIAL
 from .hydrate import hydrate_item
 from .listing import ListingWalk, error_code, page_says_more
 from .manifest import manifest_entries
-from .source import iter_listing, iter_pages
+from .source import SourceError, iter_listing, iter_pages
 
 INLINE_POLICY_TYPE = "aws_core__aws_iam_inline_policy"
 EDGE_TYPE = "HOLDS_INLINE_POLICY__aws_core"
@@ -97,16 +97,22 @@ DOCUMENT_MEMBER = "PolicyDocument"
 
 
 def decoded_document(raw: Any) -> dict[str, Any] | None:
-    """A policy document as JSON: the dict botocore already decoded, or a URL-encoded JSON string decoded here (the
-    form the IAM API itself returns). ``None`` for anything that is not a JSON object once decoded; it is never
-    evaluated or normalised."""
+    """A policy document as JSON: the dict botocore already decoded, a JSON string as it is, or a URL-encoded JSON
+    string (the form the IAM API itself returns) decoded here. ``None`` for anything that is not a JSON object once
+    decoded; it is never evaluated or normalised.
+
+    A string is parsed as JSON first and URL-decoded only when that fails: URL-decoding a document that is already
+    JSON would rewrite any percent sequence inside it (``home/%2F`` would become ``home//``), so the stored document
+    would no longer be the one AWS holds."""
     if isinstance(raw, dict):
         return raw
-    if isinstance(raw, str) and raw.strip():
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    for text in (raw, unquote(raw)):
         try:
-            parsed = json.loads(unquote(raw))
+            parsed = json.loads(text)
         except ValueError:
-            return None
+            continue
         return parsed if isinstance(parsed, dict) else None
     return None
 
@@ -223,15 +229,23 @@ def _item(kind: PrincipalKind, principal: Mapping[str, Any], policy_name: str) -
 def walk_inline_policies(client: Any) -> InlinePolicyWalk:
     """List every user, role and group, then each one's inline policies to the end and each policy's document.
 
-    A principal listing (``ListUsers``, ``ListRoles``, ``ListGroups``) that fails raises, as every other source does;
-    a principal it returned with no name or ARN has no listing (it is not a parent the run can name). A policy listing
+    A principal listing (``ListUsers``, ``ListRoles``, ``ListGroups``) that fails raises, as every other source does,
+    and so does one whose final page still says there is more: the principals it did not return would have no surface
+    and no items, a gap nothing else would show, so the entry fails and the run reports it as not read. A principal it
+    returned with no name or ARN has no listing (it is not a parent the run can name). A policy listing
     that fails or stops short keeps its walk (so the principal's surface says why it is not an answer) and contributes
     no items: a partial listing would make the policies it missed look absent.
     """
     walk = InlinePolicyWalk()
     ops = _hydrate_ops()
     for kind in KINDS:
-        principals = list(iter_listing(client, kind.list_method, f"{kind.items_key}[]", ListingWalk()))
+        principal_walk = ListingWalk()
+        principals = list(iter_listing(client, kind.list_method, f"{kind.items_key}[]", principal_walk))
+        if principal_walk.complete is not True:
+            raise SourceError(
+                f"{kind.list_method} did not reach the end of the account's {kind.kind}s, so the inline policies of the "
+                f"{kind.kind}s it did not return cannot be read; no inline policy is carried this run"
+            )
         get_op = [ops[kind.hydrate_key]] if kind.hydrate_key in ops else []
         for principal in principals:
             name, arn = principal.get(kind.name_member), principal.get("Arn")
@@ -290,7 +304,7 @@ def shared_walk(session: Any, client: Any) -> InlinePolicyWalk:
         return cached
     try:
         walk = walk_inline_policies(client)
-    except (BotoCoreError, ClientError) as exc:
+    except (BotoCoreError, ClientError, SourceError) as exc:
         if session is not None:
             _WALKS[session] = exc
         raise

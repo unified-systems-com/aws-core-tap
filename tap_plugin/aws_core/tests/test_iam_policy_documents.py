@@ -25,6 +25,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.authority import COMPLETE, E
 from tap_plugin.aws_core.collectors.boto3_collector.customfns import iam_customer_policies_listed, iam_groups_listed
 from tap_plugin.aws_core.collectors.boto3_collector.listing import surface_statement
 from tap_plugin.aws_core.collectors.boto3_collector.projection import project_item
+from tap_plugin.aws_core.collectors.boto3_collector.source import SourceError
 from tap_plugin.aws_core.falsifiers import IamInlinePolicyFalsifier
 from tap_plugin.aws_core.tests.grid_dimensions import stamp_dimensions
 from tap_plugin.aws_core.tests.test_iam_credentials import (
@@ -183,6 +184,9 @@ class TestManagedPolicyDocument:
         (S3_READ, S3_READ),
         (quote(json.dumps(S3_READ)), S3_READ),
         (json.dumps(S3_READ), S3_READ),
+        # Already JSON: parsed as it is, never URL-decoded, so a percent sequence inside it survives.
+        (json.dumps({"Resource": "arn:aws:s3:::bucket/home/%2F"}), {"Resource": "arn:aws:s3:::bucket/home/%2F"}),
+        (quote(json.dumps({"Resource": "arn:aws:s3:::bucket/home/%2F"})), {"Resource": "arn:aws:s3:::bucket/home/%2F"}),
         ("", None),
         ("not json", None),
         (quote(json.dumps(["a list"])), None),
@@ -263,6 +267,15 @@ class TestInlineWalk:
             ip.shared_walk(session, iam)
         assert len(iam.called("list_roles")) == 1
         assert ip.walk_of(session) is None
+
+    @pytest.mark.parametrize("method", ["list_users", "list_roles", "list_groups"])
+    def test_a_principal_listing_that_stops_short_fails_the_walk(self, method: str) -> None:
+        """A principal the listing did not return would get no surface and no items, silently: the walk refuses."""
+        short = dict(_iam()._canned[method])
+        short["IsTruncated"] = True
+        short["Marker"] = "m"
+        with pytest.raises(SourceError, match="did not reach the end"):
+            ip.walk_inline_policies(_iam(**{method: short}))
 
     def test_a_reader_that_did_not_finish_licenses_no_retirement(self) -> None:
         walk = ip.walk_inline_policies(_iam())
