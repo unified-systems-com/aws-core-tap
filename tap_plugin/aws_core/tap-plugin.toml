@@ -102,6 +102,7 @@ aws_core__aws_iam_role = "tap_plugin.aws_core.models.iam_role.IamRole"
 aws_core__aws_iam_policy = "tap_plugin.aws_core.models.iam_policy.IamPolicy"
 aws_core__aws_iam_oidc_provider = "tap_plugin.aws_core.models.iam_oidc_provider.IamOidcProvider"
 aws_core__aws_iam_group = "tap_plugin.aws_core.models.iam_group.IamGroup"
+aws_core__aws_iam_inline_policy = "tap_plugin.aws_core.models.iam_inline_policy.IamInlinePolicy"
 aws_core__aws_iam_instance_profile = "tap_plugin.aws_core.models.iam_instance_profile.IamInstanceProfile"
 aws_core__aws_iam_saml_provider = "tap_plugin.aws_core.models.iam_saml_provider.IamSamlProvider"
 aws_core__aws_iam_server_certificate = "tap_plugin.aws_core.models.iam_server_certificate.IamServerCertificate"
@@ -1068,6 +1069,8 @@ OWNS_SERVER_CERTIFICATE__aws_core = "edges/OWNS_SERVER_CERTIFICATE.edge.json"
 CONTAINS_ROLE__aws_core = "edges/CONTAINS_ROLE.edge.json"
 AUTHENTICATES_USER__aws_core = "edges/AUTHENTICATES_USER.edge.json"
 HOLDS_ACCESS_KEY__aws_core = "edges/HOLDS_ACCESS_KEY.edge.json"
+HOLDS_INLINE_POLICY__aws_core = "edges/HOLDS_INLINE_POLICY.edge.json"
+MEMBER_OF_IAM_GROUP__aws_core = "edges/MEMBER_OF_IAM_GROUP.edge.json"
 HOLDS_SSH_PUBLIC_KEY__aws_core = "edges/HOLDS_SSH_PUBLIC_KEY.edge.json"
 HOLDS_SIGNING_CERTIFICATE__aws_core = "edges/HOLDS_SIGNING_CERTIFICATE.edge.json"
 HOLDS_SERVICE_CREDENTIAL__aws_core = "edges/HOLDS_SERVICE_CREDENTIAL.edge.json"
@@ -1212,6 +1215,9 @@ aws_core__aws_iam_access_key = "tap_plugin.aws_core.falsifiers.IamAccessKeyFalsi
 aws_core__aws_iam_ssh_public_key = "tap_plugin.aws_core.falsifiers.IamSshPublicKeyFalsifier"
 aws_core__aws_iam_signing_certificate = "tap_plugin.aws_core.falsifiers.IamSigningCertificateFalsifier"
 aws_core__aws_iam_service_specific_credential = "tap_plugin.aws_core.falsifiers.IamServiceSpecificCredentialFalsifier"
+# Inline policies (aws-core-tap#358): a user, role or group holds its inline policies (HOLDS_INLINE_POLICY), each
+# principal's listing recorded as a surface (iam_inline_policies.py). The falsifier lists the principal's policy names.
+aws_core__aws_iam_inline_policy = "tap_plugin.aws_core.falsifiers.IamInlinePolicyFalsifier"
 # Organizations completeness (aws-core-tap#65, req-aws-core-organizations-completeness): the
 # organization contains its delegations (HOLDS_DELEGATION) and its customer-managed policies
 # (HOLDS_SERVICE_CONTROL_POLICY, HOLDS_ORGANIZATIONS_POLICY); a policy contains its statements

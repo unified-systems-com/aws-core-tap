@@ -360,29 +360,17 @@
       "state": "excluded",
       "reason": "A setting or sub-configuration of an account, a region or another resource, identified by CatalogId, with no ARN of its own: the CloudFormation schema exposes no ARN property for it. It is a property of what it configures, not a resource."
     },
-    "AWS::IAM::GroupPolicy": {
-      "state": "excluded",
-      "reason": "An inline group policy has no ARN of its own: it is identified by the group and a policy name, and exists only as part of the group. Its document is content of the group, not a resource."
-    },
     "AWS::IAM::Policy": {
       "state": "excluded",
-      "reason": "This CloudFormation type creates inline policies on users, groups and roles and has no ARN or list operation of its own; the standalone policy resource is AWS::IAM::ManagedPolicy. An inline policy's document is content of its principal, not a resource."
-    },
-    "AWS::IAM::RolePolicy": {
-      "state": "excluded",
-      "reason": "An inline role policy has no ARN of its own: it is identified by the role and a policy name, and exists only as part of the role. Its document is content of the role, not a resource."
+      "reason": "This CloudFormation type creates inline policies on users, groups and roles and has no ARN or list operation of its own; the standalone policy resource is AWS::IAM::ManagedPolicy. The inline policies it creates are collected one per principal, as aws_iam_inline_policy (the AWS::IAM::UserPolicy, RolePolicy and GroupPolicy rows); this type adds no resource of its own."
     },
     "AWS::IAM::ServiceLinkedRole": {
       "state": "excluded",
       "reason": "A service-linked role is an ordinary IAM role that a service creates, and ListRoles returns it among the others; aws_iam_role already covers it, so it is not a separate type."
     },
-    "AWS::IAM::UserPolicy": {
-      "state": "excluded",
-      "reason": "An inline user policy has no ARN of its own: it is identified by the user and a policy name, and exists only as part of the user. Its document is content of the user, not a resource."
-    },
     "AWS::IAM::UserToGroupAddition": {
       "state": "excluded",
-      "reason": "A membership of users in a group, with no identity or ARN of its own. It is a relationship between two nodes and becomes an edge once the group is modelled."
+      "reason": "A membership of users in a group, with no identity or ARN of its own. It is a relationship between two nodes, collected as the MEMBER_OF_IAM_GROUP edge from each user to its group (read with GetGroup), not a node."
     },
     "AWS::IdentityStore::GroupMembership": {
       "state": "excluded",
@@ -2812,6 +2800,13 @@
     "aws_core__aws_iam_access_key": {
       "cfn": [
         "AWS::IAM::AccessKey"
+      ]
+    },
+    "aws_core__aws_iam_inline_policy": {
+      "cfn": [
+        "AWS::IAM::GroupPolicy",
+        "AWS::IAM::RolePolicy",
+        "AWS::IAM::UserPolicy"
       ]
     },
     "aws_core__aws_iam_ssh_public_key": {

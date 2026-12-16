@@ -426,6 +426,8 @@ class TestFalsifierManifestWiring:
             "aws_core__aws_iam_ssh_public_key": "tap_plugin.aws_core.falsifiers.IamSshPublicKeyFalsifier",
             "aws_core__aws_iam_signing_certificate": "tap_plugin.aws_core.falsifiers.IamSigningCertificateFalsifier",
             "aws_core__aws_iam_service_specific_credential": "tap_plugin.aws_core.falsifiers.IamServiceSpecificCredentialFalsifier",
+            # aws-core-tap#358: a user's, role's or group's inline policies, contained by the principal (HOLDS_INLINE_POLICY).
+            "aws_core__aws_iam_inline_policy": "tap_plugin.aws_core.falsifiers.IamInlinePolicyFalsifier",
             # aws-core-tap#65 (Organizations completeness): the organization's delegations and
             # customer-managed policies, a policy's statements and a tag policy's rules.
             "aws_core__aws_delegated_administration": "tap_plugin.aws_core.falsifiers.DelegatedAdministrationFalsifier",

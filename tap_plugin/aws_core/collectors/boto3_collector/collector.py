@@ -59,7 +59,7 @@ from tap_cares.exceptions import (
 )
 from tap_cares.run_report import Scope
 
-from . import compliance, iam_credentials, model_loader, ssm_compliance, ssm_patch
+from . import compliance, iam_credentials, iam_inline_policies, model_loader, ssm_compliance, ssm_patch
 from .authority import (
     COMPLETE,
     anchor_reads,
@@ -1506,12 +1506,31 @@ class Boto3Collector(CollectorBase):
                         applied_batches=applied_batches,
                     )
                 )
+            # IAM inline policies: each user's, role's and group's listing of its inline policies (aws-core-tap#358), the
+            # principal node as the parent.
+            inline_walk = iam_inline_policies.walk_of(session)
+            inline_listings = inline_walk.surface_listings() if inline_walk is not None else []
+            for inline_listing in inline_listings:
+                self._ctx.record_surface(
+                    **surface_statement(
+                        inline_listing.walk,
+                        relation=inline_listing.relation,
+                        edge_type=inline_listing.edge_type,
+                        subject=resolve_subject(
+                            node_ref(inline_listing.parent_type, inline_listing.parent_key),
+                            addressed,
+                            resolved_refs,
+                        ),
+                        applied_batches=applied_batches,
+                    )
+                )
             if (
                 not org_tree.listings
                 and not landing_zone.listings
                 and not ecs_listings
                 and not zone_listings
                 and not credential_listings
+                and not inline_listings
             ):
                 self._ctx.declare_no_surfaces()
 

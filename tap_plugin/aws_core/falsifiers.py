@@ -2139,6 +2139,83 @@ class IamServiceSpecificCredentialFalsifier(_IamUserCredentialFalsifier):
     noun = "IAM service-specific credential"
 
 
+class IamInlinePolicyFalsifier(_IamFalsifier):
+    """``iam:List{User,Role,Group}Policies(<principal name>)``; absent from the principal's complete listing -> gone
+    (aws-core-tap#358, ``req-aws-core-iam-policy-documents-5``).
+
+    An inline policy is named by its principal and its policy name. ``Get*Policy`` answers ``NoSuchEntity`` both when
+    the policy is gone and when the principal is, and the two must not be confused, so the listing is the probe: a
+    ``NoSuchEntity`` from it can only mean the principal is gone, which is ``UNDETERMINED`` (the principal's own
+    falsifier retires the principal, and a contained cascade takes its inline policies with it). It is looked up by
+    the principal and matched by name, so ``REIDENTIFIED`` cannot occur. The principal's stored name is bound to its own
+    ARN, and the ARN's account to the row's, before any call (the ``IamUserFalsifier`` discipline): the listing takes
+    only a bare name.
+    """
+
+    #: principal_type -> (listing method, the name parameter it takes).
+    LISTINGS: dict[str, tuple[str, str]] = {
+        "user": ("list_user_policies", "UserName"),
+        "role": ("list_role_policies", "RoleName"),
+        "group": ("list_group_policies", "GroupName"),
+    }
+
+    def judge(self, session: ProbeSession, account_id: str, candidate: Candidate) -> Verdict:
+        row = _row_of(candidate.entity_id)
+        if row is None:
+            return _undetermined(candidate, "errored", "the grid row could not be read")
+        policy_name = str(getattr(row, "policy_name", "") or "")
+        principal_arn = str(getattr(row, "principal_arn", "") or "")
+        principal_name = str(getattr(row, "principal_name", "") or "")
+        listing = self.LISTINGS.get(str(getattr(row, "principal_type", "") or ""))
+        if not policy_name or not principal_arn or not principal_name or listing is None:
+            return _undetermined(
+                candidate,
+                "scope_unknown",
+                "the grid holds no policy name, principal ARN, principal name or known principal type for this inline policy",
+            )
+        expected_account = _dimensions_of(row).get("aws.account") or None
+        scoped = self._scope_check(candidate, account_id, expected_account)
+        if scoped is not None:
+            return scoped
+        if account_of_iam_arn(principal_arn) != expected_account:
+            return _undetermined(
+                candidate,
+                "scope_unknown",
+                f"the grid's principal ARN ({principal_arn!r}) names a different account than the one this inline policy "
+                f"was observed in ({expected_account}); a name-keyed listing here would ask about another account's principal",
+            )
+        if _arn_resource_name(principal_arn) != principal_name:
+            return _undetermined(
+                candidate,
+                "scope_unknown",
+                f"the grid's stored principal name ({principal_name!r}) does not match the resource name in its own ARN "
+                f"({principal_arn!r}); listing by name would ask about a different principal than the one this ARN claims",
+            )
+        method, parameter = listing
+        expected = Expected(source_id=policy_name, owner=None, name=policy_name)
+        client = session.client("iam", region_name=iam_endpoint_region(principal_arn))
+        try:
+            listed = _probe_all(getattr(client, method), "PolicyNames", token="Marker", **{parameter: principal_name})
+        except ClientError as exc:
+            if error_code_of(exc) == "NoSuchEntity":
+                return _undetermined(
+                    candidate,
+                    "errored",
+                    f"the principal {principal_name} is gone; its inline policies go with the principal's own retirement, "
+                    "not this falsifier",
+                )
+            return _failed_probe(candidate, expected, exc)
+        except (BotoCoreError, _ProbePagesExceeded) as exc:
+            return _failed_probe(candidate, expected, exc)
+        if policy_name not in {str(name) for name in listed if isinstance(name, str)}:
+            return verdict_from_probe(
+                candidate,
+                expected,
+                Probe(status="not_found", detail=f"{NOT_FOUND_DETAIL} (the complete {method} listing of the principal no longer names it)"),
+            )
+        return _finish(candidate, expected, Probe(status="found", source_id=policy_name, name=policy_name, detail=f"{method} names it"))
+
+
 # ---------------------------------------------------------------------------
 # Landing zone (aws-core-tap#66, spec-aws-core-landing-zone.md): Control Tower, Identity Center and
 # the per-region security services. Registered, not armed: reconcile authority stays off, so none of

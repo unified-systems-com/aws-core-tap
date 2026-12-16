@@ -942,7 +942,7 @@
       "service": "iam",
       "scope": "global",
       "source": { "custom_fn": "iam_customer_policies_listed" },
-      "why": "Enumerate the account's customer-managed IAM policies (ListPolicies with Scope=Local) — the permission documents the account itself authors. AWS-managed policies are AWS's, identical in every account, and are deliberately not collected as this account's.",
+      "why": "Enumerate the account's customer-managed IAM policies (ListPolicies with Scope=Local) — the permission documents the account itself authors — each with the document of its default version (GetPolicyVersion). AWS-managed policies are AWS's, identical in every account, and are deliberately not collected as this account's.",
       "persist_configuration": true,
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "containment": {
@@ -953,12 +953,18 @@
       },
       "sensitivity": {
         "status": "reviewed_may_contain",
-        "basis": "Read botocore iam ListPolicies output shape (Policy) and custom_fn iam_customer_policies_listed, 2026-09-28. Policy documents are never requested (no GetPolicyVersion).",
+        "basis": "Read botocore iam ListPolicies output shape (Policy) and custom_fn iam_customer_policies_listed, 2026-09-28; GetPolicyVersion (PolicyVersion: Document, VersionId, IsDefaultVersion, CreateDate; no member carries botocore's sensitive trait), 2026-12-16. The document is moved out of the hydrate slot into _policy_document, so it is stored once in configuration and once as the typed field.",
         "locations": [
           {
             "path": "Description",
             "category": "free_text",
             "reason": "Operator-authored description.",
+            "evidence": "reviewer_judgement"
+          },
+          {
+            "path": "_policy_document",
+            "category": "access_policy",
+            "reason": "The default version's permission document: which actions on which resources the policy grants or denies, and under what conditions; its conditions can name accounts, organization ids, source IPs and VPC endpoints.",
             "evidence": "reviewer_judgement"
           },
           {
@@ -978,8 +984,16 @@
         "policy_id": "PolicyId",
         "default_version_id": "DefaultVersionId",
         "attachment_count": "AttachmentCount",
-        "is_attachable": "IsAttachable"
+        "is_attachable": "IsAttachable",
+        "policy_document": "_policy_document"
       },
+      "hydrate": [
+        {
+          "key": "default_version",
+          "op": "GetPolicyVersion",
+          "why": "The document of the policy's default version (the VersionId ListPolicies names as DefaultVersionId) — what the policy actually grants. ListPolicies returns no document."
+        }
+      ],
       "tags": {
         "source": "service",
         "op": "ListPolicyTags",
@@ -1940,7 +1954,7 @@
       "source": {
         "custom_fn": "iam_groups_listed"
       },
-      "why": "Enumerate IAM groups — the unit through which most human access to an account is granted. ListGroups is the account's complete inventory of them (walk checked, count compared with GetAccountSummary); each group is read again for the managed policies attached to it.",
+      "why": "Enumerate IAM groups — the unit through which most human access to an account is granted. ListGroups is the account's complete inventory of them (walk checked, count compared with GetAccountSummary); each group is read again for the managed policies attached to it and, with GetGroup paginated to its last page, for its members.",
       "containment": {
         "parent": "account",
         "relation": "account.iam_groups",
@@ -1950,8 +1964,16 @@
       "persist_configuration": true,
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
-        "status": "reviewed_none_known",
-        "basis": "Read botocore iam ListGroups and ListAttachedGroupPolicies output shapes (Path, GroupName, GroupId, Arn, CreateDate; PolicyName, PolicyArn) and custom_fn iam_groups_listed, 2026-10-29. No member carries botocore's sensitive trait; group membership is not requested."
+        "status": "reviewed_may_contain",
+        "basis": "Read botocore iam ListGroups and ListAttachedGroupPolicies output shapes (Path, GroupName, GroupId, Arn, CreateDate; PolicyName, PolicyArn) and custom_fn iam_groups_listed, 2026-10-29; GetGroup (Group; Users[]: User, of which only Arn is kept, in _member_user_arns), 2026-12-16. No member carries botocore's sensitive trait.",
+        "locations": [
+          {
+            "path": "_member_user_arns",
+            "category": "personal_data",
+            "reason": "Each member user's ARN embeds the user name, which is often a person's username or email address.",
+            "evidence": "reviewer_judgement"
+          }
+        ]
       },
       "items_path": "[]",
       "natural_key": "Arn",
@@ -1981,6 +2003,120 @@
           "edge_type": "ATTACHES_POLICY__aws_core",
           "direction": "outbound",
           "transform": "customer_managed_policy_arn_or_none"
+        },
+        {
+          "value_path": "_member_user_arns",
+          "target_type": "aws_core__aws_iam_user",
+          "key_kind": "arn",
+          "edge_type": "MEMBER_OF_IAM_GROUP__aws_core",
+          "direction": "inbound"
+        }
+      ]
+    },
+    {
+      "entity_type": "aws_core__aws_iam_inline_policy",
+      "service": "iam",
+      "scope": "global",
+      "source": { "custom_fn": "iam_inline_policies_listed" },
+      "why": "Enumerate every IAM user's, role's and group's inline policies — permission documents embedded in one principal, which attachments do not show — each with its document. The run lists every principal's policy names once (ListUserPolicies, ListRolePolicies, ListGroupPolicies, iam_inline_policies.py) and reads each document with the matching Get call; each principal's listing, read to its end, is recorded as that principal's surface: a policy the listing stops naming is a question for its falsifier, not a deletion. Never GetAccountAuthorizationDetails (ruled on aws-core-tap#358).",
+      "persist_configuration": true,
+      "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
+      "sensitivity": {
+        "status": "reviewed_may_contain",
+        "basis": "Read botocore iam ListUserPolicies, ListRolePolicies, ListGroupPolicies (PolicyNames) and GetUserPolicy, GetRolePolicy, GetGroupPolicy (UserName, RoleName or GroupName, PolicyName, PolicyDocument; no member carries botocore's sensitive trait) output shapes and iam_inline_policies.walk_inline_policies, 2026-12-16. The document is moved out of the hydrate slot into _policy_document.",
+        "locations": [
+          {
+            "path": "_policy_document",
+            "category": "access_policy",
+            "reason": "The inline permission document: which actions on which resources the principal is granted or denied, and under what conditions; its conditions can name accounts, organization ids, source IPs and VPC endpoints.",
+            "evidence": "reviewer_judgement"
+          },
+          {
+            "path": "_principal_name",
+            "category": "personal_data",
+            "reason": "The holding principal's name; a user name is often a person's username or email address.",
+            "evidence": "reviewer_judgement"
+          },
+          {
+            "path": "_principal_arn",
+            "category": "personal_data",
+            "reason": "The holding principal's ARN embeds its name.",
+            "evidence": "reviewer_judgement"
+          },
+          {
+            "path": "_user_arn",
+            "category": "personal_data",
+            "reason": "The holding user's ARN embeds the user name.",
+            "evidence": "reviewer_judgement"
+          },
+          {
+            "path": "_hydrate.user_policy.data.UserName",
+            "category": "personal_data",
+            "reason": "GetUserPolicy repeats the user name inside the hydrate slot.",
+            "evidence": "reviewer_judgement"
+          }
+        ]
+      },
+      "items_path": "[]",
+      "natural_key": "_key",
+      "derive": {
+        "_key": "{partition}:{account}:global:{_principal_arn}:{PolicyName}"
+      },
+      "identity": {
+        "cfn_type": "AWS::IAM::UserPolicy",
+        "key": { "principal_arn": "PrincipalArn", "policy_name": "PolicyName" },
+        "reason": "one type covers AWS::IAM::UserPolicy, RolePolicy and GroupPolicy, each keyed (PolicyName, the principal's name); the principal's name is replaced by its ARN, which carries the partition, the account and whether it is a user, a role or a group, so one key serves all three (ruled on aws-core-tap#358)"
+      },
+      "fields": {
+        "name": "PolicyName",
+        "principal_arn": "_principal_arn",
+        "policy_name": "PolicyName",
+        "principal_type": "_principal_type",
+        "principal_name": "_principal_name",
+        "policy_document": "_policy_document"
+      },
+      "hydrate": [
+        {
+          "key": "user_policy",
+          "op": "GetUserPolicy",
+          "why": "A user's inline policy document — what the user is granted besides its attached policies. Called only for a policy ListUserPolicies named."
+        },
+        {
+          "key": "role_policy",
+          "op": "GetRolePolicy",
+          "why": "A role's inline policy document — what the role is granted besides its attached policies. Called only for a policy ListRolePolicies named."
+        },
+        {
+          "key": "group_policy",
+          "op": "GetGroupPolicy",
+          "why": "A group's inline policy document — what its members are granted besides its attached policies. Called only for a policy ListGroupPolicies named."
+        }
+      ],
+      "tags": {
+        "source": "none",
+        "why": "AWS has no tagging operation for an inline policy: the iam service model defines Tag and Untag operations for users, roles, policies, instance profiles, MFA devices, OIDC and SAML providers and server certificates, and none for inline policies (botocore 1.44.15)."
+      },
+      "edges": [
+        {
+          "value_path": "_user_arn",
+          "target_type": "aws_core__aws_iam_user",
+          "key_kind": "arn",
+          "edge_type": "HOLDS_INLINE_POLICY__aws_core",
+          "direction": "inbound"
+        },
+        {
+          "value_path": "_role_arn",
+          "target_type": "aws_core__aws_iam_role",
+          "key_kind": "arn",
+          "edge_type": "HOLDS_INLINE_POLICY__aws_core",
+          "direction": "inbound"
+        },
+        {
+          "value_path": "_group_arn",
+          "target_type": "aws_core__aws_iam_group",
+          "key_kind": "arn",
+          "edge_type": "HOLDS_INLINE_POLICY__aws_core",
+          "direction": "inbound"
         }
       ]
     },

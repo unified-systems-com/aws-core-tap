@@ -37,7 +37,7 @@ from .route53_records import bare_zone_id, record_set_key
 from .route53_records import shared_walk as shared_records_walk
 from .envelope import jsonable, without_credentials, without_response_metadata
 from .hydrate import hydrate_item
-from . import iam_credentials
+from . import iam_credentials, iam_inline_policies
 from .iam_trust import account_of_arn, account_of_iam_arn, summarize_resource_policy, summarize_trust_policy
 from .listing import ListingWalk, error_code, page_says_more
 from .manifest import manifest_entries
@@ -990,17 +990,31 @@ def _login_profile(envelope: dict[str, Any]) -> None:
 def iam_customer_policies_listed(
     session: Any, *, client_for: Any = None, walk: ListingWalk | None = None
 ) -> Iterator[dict[str, Any]]:
-    """Enumerate the account's customer-managed IAM policies (``ListPolicies(Scope=Local)``).
+    """Enumerate the account's customer-managed IAM policies (``ListPolicies(Scope=Local)``), each with the document of
+    its default version (``GetPolicyVersion``).
 
     ``Scope=Local`` is the account's own policies: AWS-managed ones belong to AWS, are the same in every
-    account, and are not this account's to own or to lose. ``ListPolicies`` already returns everything the
-    model carries (id, default version, attachment count), so there is no fan-out.
+    account, and are not this account's to own or to lose. ``ListPolicies`` returns the id, default version and
+    attachment count; the document is read per policy for the version ``ListPolicies`` names as the default
+    (``req-aws-core-iam-policy-documents-1``). It is stored as AWS returns it, URL-decoded to JSON, in
+    ``_policy_document`` and moved out of the hydrate slot; ``None`` when the read was denied or failed (the slot says
+    which), or when the listing named no default version to read.
     """
     walk = walk if walk is not None else ListingWalk()
     client = _iam_client(session, client_for)
     policies = list(iter_listing(client, "list_policies", "Policies[]", walk, Scope="Local"))
     walk.count_reported = _account_summary_count(client, "Policies")
-    yield from policies
+    hydrate_ops = _hydrate_ops("aws_core__aws_iam_policy")
+    for policy in policies:
+        arn, version = policy.get("Arn"), policy.get("DefaultVersionId")
+        if not arn or not version:
+            yield {**policy, "_policy_document": None}
+            continue
+        envelope = hydrate_item(client, policy, hydrate_ops, call_kwargs={"PolicyArn": arn, "VersionId": version})
+        envelope["_policy_document"] = iam_inline_policies.take_document(
+            envelope, "default_version", "PolicyVersion.Document"
+        )
+        yield envelope
 
 
 def iam_oidc_providers_described(
@@ -1046,12 +1060,15 @@ def iam_oidc_providers_described(
 def iam_groups_listed(
     session: Any, *, client_for: Any = None, walk: ListingWalk | None = None
 ) -> Iterator[dict[str, Any]]:
-    """Enumerate the account's IAM groups (global) and list the managed policies attached to each.
+    """Enumerate the account's IAM groups (global), the managed policies attached to each, and each group's members.
 
     The same shape as :func:`iam_users_described`: list to the end, take the ``GetAccountSummary``
-    control, then fan out (``ListAttachedGroupPolicies``). A group's members are not read, here or
-    from the user side (neither ``GetGroup`` nor ``ListGroupsForUser`` is called), so no edge says
-    which users are in a group. IAM has no group tag operation, so there is no tag read.
+    control, then fan out (``ListAttachedGroupPolicies``). The members are read from the group side with ``GetGroup``,
+    paginated to its last page (``req-aws-core-iam-policy-documents-4``): ``_member_user_arns`` is every user ARN it
+    named, and ``MEMBER_OF_IAM_GROUP`` (user -> group) is drawn from it. A read that failed or stopped short is said in
+    ``_member_read`` and in the edge's read status, so the group's authority claim never says "no members" when the
+    members could not be read. Only the members' ARNs are kept: the rest of each user record is the user's own node's.
+    IAM has no group tag operation, so there is no tag read.
     """
     walk = walk if walk is not None else ListingWalk()
     client = _iam_client(session, client_for)
@@ -1065,7 +1082,13 @@ def iam_groups_listed(
             continue
         envelope = hydrate_item(client, group, hydrate_ops, call_kwargs={"GroupName": name})
         envelope["_attached_policy_arns"] = _attached_policy_arns(_hydrated_slot(envelope, "attached_policies"))
-        yield with_edge_reads(envelope, {"_attached_policy_arns": _attached_policies_read(envelope)})
+        members = iam_inline_policies.read_group_members(client, name)
+        envelope["_member_user_arns"] = members.user_arns
+        envelope["_member_read"] = {"status": members.status, "detail": members.reason}
+        yield with_edge_reads(
+            envelope,
+            {"_attached_policy_arns": _attached_policies_read(envelope), "_member_user_arns": members.status},
+        )
 
 
 def iam_instance_profiles_listed(
@@ -1224,6 +1247,17 @@ def iam_signing_certificates_listed(session: Any, *, client_for: Any = None) -> 
 def iam_service_specific_credentials_listed(session: Any, *, client_for: Any = None) -> Iterator[dict[str, Any]]:
     """Every IAM user's service-specific credentials (global); never the password."""
     yield from _user_credentials(session, client_for, iam_credentials.SERVICE_CREDENTIAL_TYPE)
+
+
+def iam_inline_policies_listed(session: Any, *, client_for: Any = None) -> Iterator[dict[str, Any]]:
+    """Every IAM user's, role's and group's inline policies (global), each with its document (``Get*Policy``), from the
+    run's one inline policy walk (:mod:`.iam_inline_policies`). Each item declares its holding principal read in full:
+    the listing that named it was per principal and read to its end. Once every item has been yielded the walk is
+    marked projected, which is what lets the principals' surfaces say their policies were carried."""
+    walk = iam_inline_policies.shared_walk(session, _iam_client(session, client_for))
+    for item in walk.items:
+        yield with_edge_reads(item, {"_user_arn": COMPLETE, "_role_arn": COMPLETE, "_group_arn": COMPLETE})
+    walk.projected = True
 
 
 def iam_root_user_from_credential_report(session: Any, *, client_for: Any = None) -> Iterator[dict[str, Any]]:
@@ -3819,6 +3853,7 @@ _CUSTOM_FNS = {
     "iam_signing_certificates_listed": iam_signing_certificates_listed,
     "iam_service_specific_credentials_listed": iam_service_specific_credentials_listed,
     "iam_root_user_from_credential_report": iam_root_user_from_credential_report,
+    "iam_inline_policies_listed": iam_inline_policies_listed,
     "apigateway_http_apis_detailed": apigateway_http_apis_detailed,
     "cognito_user_pools_described": cognito_user_pools_described,
     "iam_roles_described": iam_roles_described,

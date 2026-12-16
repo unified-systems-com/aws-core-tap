@@ -63,6 +63,7 @@ NO_ARN: dict[str, str] = {
     "glue_security_configuration": "the service reference defines no ARN for a security configuration",
     "guardduty_member": "the service reference defines no ARN for a GuardDuty member",
     "iam_access_key": "an access key has no ARN; the service reference defines none (aws-core-tap#282)",
+    "iam_inline_policy": "an inline policy is part of one user, role or group and has no ARN of its own; the service reference defines none",
     "iam_service_specific_credential": "a service-specific credential has no ARN; the service reference defines none",
     "iam_signing_certificate": "a signing certificate has no ARN; the service reference defines none",
     "iam_ssh_public_key": "an SSH public key has no ARN; the service reference defines none",

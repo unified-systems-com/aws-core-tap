@@ -34,6 +34,7 @@ v0 is intentionally scoped to the "meat and potatoes" AWS resources common to mo
 | req-aws-core-organizations-collect | [Organizations Tree Collection And Reconciliation](#organizations-tree-collection-and-reconciliation) | Implemented | A collector for the Organizations tree; two new parent -> child containment edges with completeness surfaces; `OrganizationalUnitFalsifier` / `AccountFalsifier` |
 | req-aws-core-identity-center | [IAM Identity Center](#iam-identity-center) | Implemented | Identity Center instance design vocabulary and its open edge to an external identity provider |
 | req-aws-core-iam-credentials | [IAM Credential Hygiene](#iam-credential-hygiene) | Proposed | Access keys, SSH public keys, signing certificates and service-specific credentials as nodes contained by their user, each with a surface per user and a falsifier; the root user from the credential report; the password policy on the account; the login profile on the user. `GenerateCredentialReport` only behind an operator option, a written exception to the read-only invariant (aws-core-tap#282) |
+| req-aws-core-iam-policy-documents | [IAM Policy Documents, Inline Policies And Group Membership](#iam-policy-documents-inline-policies-and-group-membership) | Proposed | A customer-managed policy's default-version document on the policy node; inline policies as nodes contained by their user, role or group, each with its document, a surface per principal and a falsifier; group membership as `MEMBER_OF_IAM_GROUP` from each user to its group, read with `GetGroup`. Documents stored as AWS returns them, never evaluated (aws-core-tap#358) |
 | req-aws-core-transit-gateway | [Transit Gateway](#transit-gateway) | Implemented | Transit gateway and attachment design vocabulary; attachment, VPC and peering edges |
 | req-aws-core-placement | [Resource Placement](#resource-placement) | Implemented | Account, VPC and subnet placement edges; a VPC contains its subnets |
 | req-aws-core-account-dimension | [Account Membership Is A Dimension](#account-membership-is-a-dimension) | Implemented | A resource's account is the `aws_account` dimension; `BELONGS_TO_ACCOUNT` is written only for a different owner (aws-core-tap#81) |
@@ -1091,6 +1092,113 @@ rotation times are other times and stay typed fields.
 | req-aws-core-iam-credentials-10 | SSH Key Fingerprint | Proposed | Each SSH public key carries the `fingerprint` `GetSSHPublicKey` (`Encoding="SSH"`) states; a denied or failed call leaves it `null` and the key is still a node of a complete listing. `iam:GetSSHPublicKey` is in the read policy. | `tests/test_iam_credentials.py::TestWalk`, `::TestPolicy`. Ruling Q150a. |
 | req-aws-core-iam-credentials-11 | Signing Certificate Kept, Ends At Its notAfter | Proposed | The certificate body is stored in `configuration`; the type's event time ends at the certificate's notAfter, read by `times.certificate_not_after`, which returns a zoned datetime or None and never raises. | `tests/test_iam_credentials.py::TestWalk::test_a_signing_certificates_public_body_is_kept_in_configuration`, `tests/test_times.py`, `tests/test_event_time.py::test_a_signing_certificate_holds_from_its_upload_until_its_not_after`. Ruling Q150b. |
 | req-aws-core-iam-credentials-9 | Credential Dimension | Proposed | The four credential types carry `tap.computing.credential` (`access_key`, `ssh_key`, `certificate`, `password`) beside the cloud default; the root user, the user and the account do not. | `tests/test_iam_credentials.py::TestReaders::test_each_credential_type_carries_its_kind_on_the_credential_dimension`, `tests/test_credential_dimension.py`, `tests/test_dimension_seed.py`. Ruling Q146; computing_core seeds the dimension from 0.10.11 (`req-aws-core-credential-dimension`). |
+
+### IAM Policy Documents, Inline Policies And Group Membership
+----
+RID: `req-aws-core-iam-policy-documents`
+
+Status: `Proposed`
+
+aws-core-tap#358, the follow-up `req-aws-core-iam-credentials` named (omissions rows U6, U7). aws_core collected
+users, roles, groups and customer-managed policies and the attachments between them. It did not collect what the
+policies say or who is in a group: a customer-managed policy carried its metadata but not its document, principals
+carried no inline policies, and groups carried no members. A consumer asking "who can act as this role, or use this
+policy?" could answer only from trust policies and attachments, so its holder list could be too short. George ruled
+the shape on 2026-12-16 (aws-core-tap#358 rulings b and c, relayed by atc2): the model below, the per-principal
+List/Get reads, and never `GetAccountAuthorizationDetails`.
+
+#### Implementation
+
+**The customer-managed policy's document.** The policy entry reads `GetPolicyVersion` for the version
+`ListPolicies` names as `DefaultVersionId` (a hydrate op, slot `default_version`). The document lands on the existing
+`aws_iam_policy` node as `policy_document`, stored as AWS returns it and URL-decoded to JSON
+(`iam_inline_policies.decoded_document`). botocore already decodes it to a dict, and a raw URL-encoded string is
+decoded here; neither form is normalised. It is `null` when the call was denied or failed, and the slot's status
+(`denied`, `error`) says which, so "not read" is never "no document". It is also `null`, with no call made, when the
+listing named no default version. The document is moved out of the hydrate slot, so the node does not carry it twice.
+AWS-managed policies are not this account's and are not collected (unchanged).
+
+**Inline policies: their own node type** (ruling b). `aws_iam_inline_policy` is one inline policy of one user, role or
+group, keyed by `(principal_arn, policy_name)`. An inline policy name is unique only within its principal, and the
+principal's ARN carries the partition, the account and whether it is a user, a role or a group. It carries
+`principal_type` (`user`, `role` or `group`), `principal_name` and `policy_document`, stored like the managed policy's:
+as AWS returns it, URL-decoded to JSON, and `null` when its `Get` was denied or failed. CloudFormation's
+`AWS::IAM::UserPolicy`, `AWS::IAM::RolePolicy` and `AWS::IAM::GroupPolicy` are each keyed
+`(PolicyName, <principal name>)`; this one type covers all three and keys by the ARN (the identity declaration
+says so). AWS has no tag operation for an inline policy, so `tags` is always `{}`, and it states no time for one, so
+the type declares no event time.
+
+**Containment and retirement.** The holding principal contains the policy through `HOLDS_INLINE_POLICY` (user, role
+or group -> inline policy), in each of the three models' `CONTAINMENT_EDGES`. That is the plugin's existing
+containment pattern (`req-aws-core-iam-credentials`, `HOLDS_ACCESS_KEY`): an inline policy is embedded in exactly
+one principal and goes when it does. `collectors/boto3_collector/iam_inline_policies.py` lists the account's users,
+roles and groups once per run. Per principal it lists the policy names (`ListUserPolicies`, `ListRolePolicies`,
+`ListGroupPolicies`, each read to its last page) and reads each document with the matching `Get*Policy` (a hydrate op
+per kind: `user_policy`, `role_policy`, `group_policy`). Each (principal, `HOLDS_INLINE_POLICY`) is recorded as a
+completeness surface after import, the principal node as the subject (`req-aws-core-contained-type-triple`):
+
+- a principal with no inline policy is complete and empty;
+- a denied, failed or short listing is incomplete with its reason and contributes no items, so it never reads as
+  "no inline policies";
+- a reader that did not finish leaves every surface not admitted;
+- a policy the listing named and `Get` then answered `NoSuchEntity` for was deleted in between: it is dropped, and
+  the listing is not admitted.
+
+`IamInlinePolicyFalsifier` lists the principal's policy names and looks for the name. `Get*Policy` cannot be the
+probe, because it answers `NoSuchEntity` both when the policy is gone and when the principal is. A principal that is
+gone is `UNDETERMINED`: its own falsifier retires it, and a contained cascade takes its policies.
+
+**Group membership: an edge from each user to its group** (ruling b). `MEMBER_OF_IAM_GROUP` (user -> group) is a
+reference, not containment: users and groups each exist on their own, and a user can be in several groups. The
+members are read from the group side with `GetGroup`, paginated to its last page, inside the group reader
+(`customfns.iam_groups_listed`). `GetGroup` was chosen over `ListGroupsForUser` (ruling c left the choice) for three
+reasons:
+
+- **Fewer calls.** It makes one paginated read per group, and an account has fewer groups than users.
+- **One complete answer per group.** Each group's read is the whole answer to "who is in this group". That is the
+  question the issue asks: expanding a group attachment into its users.
+- **One authority claim per group.** The edge's claim is anchored at the group (direction inbound) and rests on that
+  group's one read. A user-side read would need every user's read to be complete before any group could say its
+  member set is whole.
+
+The group keeps only the member ARNs (`_member_user_arns`). The rest of each user record is the user node's.
+`_member_read` records the read's status (`complete`, `partial`, `failed`) and reason, and the edge rule's read
+status is that same value. So a group whose members could not be read makes no claim that it has none: it never
+proposes removing a membership.
+
+**Reads and policy** (ruling c). Every call is recorded by the run's call ledger (`ledger.py`), and every per-item
+read by its hydrate slot (`ok`, `absent`, `denied`, `error`; `hydrate.py`). The generated read policy (`iam_policy.py`)
+gains the eight new read actions: `iam:GetPolicyVersion`, `iam:GetGroup`, `iam:ListUserPolicies`,
+`iam:GetUserPolicy`, `iam:ListRolePolicies`, `iam:GetRolePolicy`, `iam:ListGroupPolicies` and `iam:GetGroupPolicy`.
+Each one's mapping was read from the Service Authorization Reference on 2026-12-16, and each is a read.
+aws-core-tap#358 states that all eight are in the AWS-managed `SecurityAudit` and `ReadOnlyAccess` policies; that was
+not re-checked here. The walk also lists roles and groups (`iam:ListRoles`, `iam:ListGroups`). It declares those calls
+in its module, so the generated policy now grants them too; before this change, the per-function scan did not see the
+calls in the existing role and group readers. `iam:GetAccountAuthorizationDetails` is not called and not granted.
+
+**Not evaluated, not parsed into statements.** A document is stored whole and never evaluated: deciding who can do
+what is the consumer's job (aws-core-tap#358, "Not asking for"). Splitting documents into statement nodes, as
+`policy_documents.py` does for Organizations policies (`req-aws-core-organizations-completeness-7`), is not built.
+Whether it is worth building is an open question below.
+
+**Sensitivity.** Each document is declared `access_policy`. Principal names and ARNs, and the member ARNs on a group,
+are declared `personal_data`, as the existing IAM user entry does.
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-aws-core-iam-policy-documents-1 | Managed Policy Document | Proposed | Each customer-managed policy carries `policy_document`: its default version's document from `GetPolicyVersion(PolicyArn, VersionId=DefaultVersionId)`, a JSON object, URL-decoded when AWS sent a string. A denied or failed call leaves it `null`, with the slot's status saying which; a policy with no default version is `null` and no call is made. The document is not kept a second time in the hydrate slot. | `tests/test_iam_policy_documents.py::TestManagedPolicyDocument`. |
+| req-aws-core-iam-policy-documents-2 | Inline Policy Nodes | Proposed | Every user's, role's and group's inline policies are `aws_iam_inline_policy` nodes keyed `(principal_arn, policy_name)`, carrying `principal_type`, `principal_name` and `policy_document` (`null` when its `Get` was denied or failed), with no event time and `tags` `{}`. | `tests/test_iam_policy_documents.py::TestInlineWalk`, `::TestReaders`. |
+| req-aws-core-iam-policy-documents-3 | Contained Per Principal, Surface Per Listing | Proposed | The principal contains each inline policy through `HOLDS_INLINE_POLICY`; every observed principal records one surface; a principal with none is complete-empty; a denied, failed or short listing is incomplete and contributes no items; a policy `Get` answers `NoSuchEntity` for is dropped and leaves the listing not admitted; a reader that did not finish leaves its surfaces not admitted. | `tests/test_iam_policy_documents.py::TestInlineWalk`, `::TestContainment`. |
+| req-aws-core-iam-policy-documents-4 | Group Membership From GetGroup | Proposed | Each group's members are read with `GetGroup`, paginated to the end; each member user gets one `MEMBER_OF_IAM_GROUP` edge to the group; only the members' ARNs are kept; a failed read is `failed` and a read whose last page says more is `partial`, in both `_member_read` and the edge rule's read status, never `complete`. | `tests/test_iam_policy_documents.py::TestGroupMembership`. |
+| req-aws-core-iam-policy-documents-5 | Inline Policy Falsifier | Proposed | The falsifier answers present, dropped and forbidden from the principal's `List*Policies`, refuses before any call when the row's principal name, ARN or account disagree, treats a gone principal as undetermined, and reaches the GovCloud endpoint for a GovCloud ARN. | `tests/test_iam_policy_documents.py::TestFalsifier`. |
+| req-aws-core-iam-policy-documents-6 | Read Policy Gains The Eight Reads Only | Proposed | The generated read policy grants `iam:GetPolicyVersion`, `iam:GetGroup` and the six inline List/Get actions, and still grants neither `iam:GetAccountAuthorizationDetails` nor any write. | `tests/test_iam_policy_documents.py::TestPolicy`. |
+
+#### Open Questions
+
+- Statement-level parsing of IAM documents (managed and inline), like `policy_documents.py` does for SCPs and RCPs,
+  is not built. It is proposed to the maintainer, not decided.
 
 ### Transit Gateway
 ----
