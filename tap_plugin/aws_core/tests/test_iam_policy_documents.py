@@ -544,6 +544,10 @@ class TestFalsifier:
         assert (verdict.verdict, verdict.reason) == (UNDETERMINED, "scope_unknown")
         verdict = _judge(IamInlinePolicyFalsifier, client, _row(policy_name="c", principal_type="instance"))
         assert (verdict.verdict, verdict.reason) == (UNDETERMINED, "scope_unknown")
+        # A type that is not the kind its own ARN names: a role named alice is not the user alice.
+        verdict = _judge(IamInlinePolicyFalsifier, client, _row(policy_name="d", principal_type="role"))
+        assert (verdict.verdict, verdict.reason) == (UNDETERMINED, "scope_unknown")
+        client.list_role_policies.assert_not_called()
         client.list_user_policies.assert_not_called()
 
     def test_a_govcloud_principal_reaches_the_govcloud_endpoint(self) -> None:

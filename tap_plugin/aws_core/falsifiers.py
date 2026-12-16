@@ -1439,6 +1439,18 @@ def _arn_resource_name(arn: str | None) -> str | None:
     return resource.rsplit("/", 1)[-1] if "/" in resource else None
 
 
+def _arn_resource_kind(arn: str | None) -> str | None:
+    """The resource type an IAM ARN names (``user/eng/bob`` -> ``user``, ``role/deploy`` -> ``role``), or None when the
+    ARN is not IAM-shaped or its resource part has no ``/``. The name check (:func:`_arn_resource_name`) cannot tell a
+    user from a role or a group of the same name; this can."""
+    if not arn:
+        return None
+    parts = str(arn).split(":", 5)
+    if len(parts) < 6 or parts[0] != "arn" or parts[2] != "iam" or "/" not in parts[5]:
+        return None
+    return parts[5].split("/", 1)[0]
+
+
 def _arn_names_s3_bucket(arn: str | None, name: str) -> bool:
     """True when ``arn`` is shaped like ``arn:partition:s3:::name`` AND its resource segment is
     exactly ``name``. ``head_bucket`` takes only ``Bucket=name``, never the ARN: without this
@@ -2166,7 +2178,8 @@ class IamInlinePolicyFalsifier(_IamFalsifier):
         policy_name = str(getattr(row, "policy_name", "") or "")
         principal_arn = str(getattr(row, "principal_arn", "") or "")
         principal_name = str(getattr(row, "principal_name", "") or "")
-        listing = self.LISTINGS.get(str(getattr(row, "principal_type", "") or ""))
+        principal_type = str(getattr(row, "principal_type", "") or "")
+        listing = self.LISTINGS.get(principal_type)
         if not policy_name or not principal_arn or not principal_name or listing is None:
             return _undetermined(
                 candidate,
@@ -2190,6 +2203,13 @@ class IamInlinePolicyFalsifier(_IamFalsifier):
                 "scope_unknown",
                 f"the grid's stored principal name ({principal_name!r}) does not match the resource name in its own ARN "
                 f"({principal_arn!r}); listing by name would ask about a different principal than the one this ARN claims",
+            )
+        if _arn_resource_kind(principal_arn) != principal_type:
+            return _undetermined(
+                candidate,
+                "scope_unknown",
+                f"the grid's stored principal type ({principal_type!r}) is not the kind its own ARN names "
+                f"({principal_arn!r}); listing that kind by name would ask about a different principal",
             )
         method, parameter = listing
         expected = Expected(source_id=policy_name, owner=None, name=policy_name)
