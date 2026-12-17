@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.3](https://github.com/unified-systems-com/aws-core-tap/compare/v0.11.2...v0.11.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* keep the SSH public key body, SSM OwnerInformation and Access Analyzer condition values ([0f1bec9](https://github.com/unified-systems-com/aws-core-tap/commit/0f1bec9bde40df21e74e8283f746fe8364619730))
+
 ## [0.11.2](https://github.com/unified-systems-com/aws-core-tap/compare/v0.11.1...v0.11.2) (2026-12-17)
 
 
