@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.11.2](https://github.com/unified-systems-com/aws-core-tap/compare/v0.11.1...v0.11.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* grant every read the collector makes; keep IAM names and other non-secrets ([b30e269](https://github.com/unified-systems-com/aws-core-tap/commit/b30e269eb560eaa3c18f91da95e49eae7b7a3cdc))
+* grant every read the collector makes; keep IAM names and other non-secrets ([e6ddbae](https://github.com/unified-systems-com/aws-core-tap/commit/e6ddbaeb5d815fcff1ffa2d3d60ba7320111c2dc))
+* grant the account-level public access block read its own action ([60bd506](https://github.com/unified-systems-com/aws-core-tap/commit/60bd50661f5786b4d27e6ee2afb0c5d26809f306))
+* keep only a webhook endpoint's origin; track every Identity Center profile member ([9a158f5](https://github.com/unified-systems-com/aws-core-tap/commit/9a158f523ba6396b1aea4247a4d8635ad0430119))
+* strip credentials from Identity Center profile URLs and any SNS URL endpoint ([5032177](https://github.com/unified-systems-com/aws-core-tap/commit/50321773310eb4de76f7d847d1846a0240f62957))
+
 ## [0.11.1](https://github.com/unified-systems-com/aws-core-tap/compare/v0.11.0...v0.11.1) (2026-12-16)
 
 
