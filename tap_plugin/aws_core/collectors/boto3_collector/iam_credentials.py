@@ -18,8 +18,9 @@ incomplete one and contributes no items (``req-aws-core-contained-type-triple``)
 Never a secret: AWS returns a secret access key or a service-specific password only from the Create/Reset calls,
 which are never made. Public material is kept only where a ruling keeps it: ``ListSigningCertificates`` returns the
 certificate body with every row, and it is kept (ruling Q150b, 2026-11-24: it is public, and its notAfter is the
-certificate's end); ``GetSSHPublicKey`` returns the key body beside its fingerprint, and :func:`_fingerprint` keeps
-the fingerprint and removes the body here, before the item leaves this module (ruling Q150a, 2026-11-24).
+certificate's end); ``GetSSHPublicKey`` returns the key body beside its fingerprint, and both are kept: a public
+key is not secret, and only secrets are withheld (George Q204, 2026-12-17, under ruling Q192c; it replaces Q150a,
+which removed the body).
 
 **The credential report.** ``GetCredentialReport`` is the only source of the root user's password, key and
 certificate use. The report is read, never generated, unless the operator turns on ``generate_credential_report``
@@ -118,9 +119,6 @@ KINDS: dict[str, CredentialKind] = {
 #: (``req-aws-core-contained-type-triple-1``; a test holds the two equal).
 CONTAINMENT_SURFACES: dict[str, tuple[str, ...]] = {USER_TYPE: tuple(kind.edge_type for kind in KINDS.values())}
 
-#: The member of ``GetSSHPublicKey``'s answer that is never kept: the key body (ruling Q150a, 2026-11-24). The call is
-#: made with ``Encoding="SSH"`` for the key's fingerprint, and AWS returns the body with it.
-SSH_KEY_BODY = "SSHPublicKeyBody"
 
 
 @dataclass
@@ -201,13 +199,11 @@ def _last_used(envelope: dict[str, Any]) -> None:
 
 
 def _fingerprint(envelope: dict[str, Any]) -> None:
-    """``GetSSHPublicKey``'s answer with the key body removed, and its fingerprint as a typed value: the
-    fingerprint AWS states (the MD5 of the key, as ``Encoding="SSH"`` returns it), ``None`` when the call did not
-    answer. The body leaves the envelope here, before anything stores it (ruling Q150a)."""
+    """``GetSSHPublicKey``'s fingerprint as a typed value: the fingerprint AWS states (the MD5 of the key, as
+    ``Encoding="SSH"`` returns it), ``None`` when the call did not answer. The answer, the public key body with it,
+    stays in the envelope as AWS returned it (George Q204, 2026-12-17)."""
     slot = (envelope.get("_hydrate") or {}).get("public_key") or {}
     key = (slot.get("data") or {}).get("SSHPublicKey")
-    if isinstance(key, dict):
-        key.pop(SSH_KEY_BODY, None)
     if slot.get("status") != "ok" or not isinstance(key, dict):
         envelope["_fingerprint"] = None
         return

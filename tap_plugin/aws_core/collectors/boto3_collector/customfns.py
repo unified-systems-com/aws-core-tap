@@ -1235,7 +1235,7 @@ def iam_access_keys_listed(session: Any, *, client_for: Any = None) -> Iterator[
 
 
 def iam_ssh_public_keys_listed(session: Any, *, client_for: Any = None) -> Iterator[dict[str, Any]]:
-    """Every IAM user's SSH public keys (global); never the key body."""
+    """Every IAM user's SSH public keys (global), each with its fingerprint and public key body."""
     yield from _user_credentials(session, client_for, iam_credentials.SSH_PUBLIC_KEY_TYPE)
 
 

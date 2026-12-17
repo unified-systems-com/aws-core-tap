@@ -310,14 +310,18 @@ def test_each_managed_instance_holds_its_last_patch_operation_in_typed_fields() 
 
 
 @pytest.mark.spec("req-aws-core-ssm-patch-state-2")
-def test_owner_information_reaches_nothing_and_the_ip_address_no_field() -> None:
+def test_owner_information_is_stored_and_neither_it_nor_the_ip_address_is_a_field() -> None:
+    """George Q204 (2026-12-17): OwnerInformation is not a secret, so it is kept in the stored patch state."""
     nodes = _nodes(MI, ssm_managed_instances_described, _FakeSsm())
+    kept = 0
     for node in nodes:
-        assert OWNER_CANARY not in json.dumps(node.raw_item, default=str)  # dropped as the response was read
         payload = node_envelope(node, {}, {}, persist_configuration=_entry(MI)["persist_configuration"])["node"]
-        assert OWNER_CANARY not in json.dumps(payload, default=str)
+        fields = {k: v for k, v in payload.items() if k != "configuration"}
+        assert OWNER_CANARY not in json.dumps(fields, default=str)
+        kept += payload["configuration"].get("_patch_state", {}).get("OwnerInformation") == OWNER_CANARY
         assert "10.0.0.5" not in json.dumps({k: v for k, v in payload.items() if k != "configuration"}, default=str)
         assert payload["configuration"]["_source"]  # stored, per req-aws-collector-redaction-1
+    assert kept >= 1
     assert _entry(MI)["persist_configuration"] is True
 
 
@@ -625,8 +629,9 @@ def test_the_four_types_are_registered_and_declare_the_sensitive_members() -> No
         assert entry["sensitivity"]["status"] in ("reviewed_may_contain", "reviewed_none_known")
     located = {(loc["path"], loc["evidence"]) for loc in _entry(MI)["sensitivity"]["locations"]}
     assert ("IPAddress", "botocore_sensitive") in located
-    # OwnerInformation is botocore-sensitive too, and never reaches an item: the basis says so.
-    assert "OwnerInformation" in _entry(MI)["sensitivity"]["basis"]
+    # OwnerInformation is botocore-sensitive too, and is stored: it is declared, never redacted (George Q204).
+    owner = [loc for loc in _entry(MI)["sensitivity"]["locations"] if loc["path"] == "_patch_state.OwnerInformation"]
+    assert [(loc["category"], loc["evidence"], loc.get("redact", False)) for loc in owner] == [("free_text", "botocore_sensitive", False)]
     sensitive = {
         name
         for op in ("DescribeInstanceInformation", "DescribeInstancePatchStates")
@@ -723,7 +728,7 @@ def test_a_collector_run_lands_the_instances_patches_and_compliance_on_the_grid(
 
     instance = get_node(node_id(MI, EC2_ID))
     assert (instance.patch_missing_count, instance.patch_baseline_id) == (2, AWS_BASELINE_ID)
-    assert OWNER_CANARY not in json.dumps(instance.configuration)
+    assert instance.configuration["_patch_state"]["OwnerInformation"] == OWNER_CANARY  # George Q204
     assert "_patches" not in instance.configuration and instance.configuration["_patch_list"]["op"] == "DescribeInstancePatches"
     assert instance.tags is None  # an EC2 node's tags are the EC2 instance's
     assert get_node(node_id(MI, HYBRID_ID)).tags == {"team": "lab"}
@@ -745,7 +750,6 @@ def test_a_collector_run_lands_the_instances_patches_and_compliance_on_the_grid(
     assert find_node_id("aws_core__aws_ec2_instance", EC2_ID) is None
     # The patch walk's operating-system lookup and the baseline walk, each once for the region.
     assert _stub_ssm.unfiltered_baseline_reads == 2
-    assert OWNER_CANARY not in json.dumps([get_node(node_id(MI, i)).__dict__ for i in (EC2_ID, EC2_ID_2, HYBRID_ID)], default=str)
 
 
 @pytest.mark.django_db

@@ -60,7 +60,7 @@ SSH_KEY = "APKAFAKEFAKEFAKE0001"
 CERT_ID = "FAKECERTIFICATEID0001"
 SVC_ID = "ACCAEXAMPLESVC1"
 BODY_CANARY = "-----BEGIN CERTIFICATE-----TAPCANARYCERTBODY"
-#: A key body planted in GetSSHPublicKey's answer: it must never leave the walk (ruling Q150a).
+#: A public key body in GetSSHPublicKey's answer: it is kept (George Q204, 2026-12-17).
 SSH_BODY_CANARY = "ssh-ed25519 TAPCANARYSSHKEYBODY"
 FINGERPRINT = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"
 
@@ -322,17 +322,17 @@ class TestWalk:
         assert payload["configuration"]["CertificateBody"] == BODY_CANARY
 
     @pytest.mark.spec("req-aws-core-iam-credentials-2", "req-aws-core-iam-credentials-10")
-    def test_an_ssh_key_body_never_leaves_the_walk_and_its_fingerprint_does(self) -> None:
-        """Ruling Q150a: GetSSHPublicKey (Encoding SSH) per key; the fingerprint is kept, the body never stored."""
+    def test_an_ssh_key_body_is_kept_with_its_fingerprint(self) -> None:
+        """George Q204: GetSSHPublicKey (Encoding SSH) per key; the fingerprint and the public key body are both kept."""
         iam = _iam()
         (item,) = ic.walk_credentials(iam).items[SSH]
         assert iam.called("get_ssh_public_key") == [{"UserName": "alice", "SSHPublicKeyId": SSH_KEY, "Encoding": "SSH"}]
-        assert SSH_BODY_CANARY not in json.dumps(item, default=str)
+        assert item["_hydrate"]["public_key"]["data"]["SSHPublicKey"]["SSHPublicKeyBody"] == SSH_BODY_CANARY
         assert item["_fingerprint"] == FINGERPRINT
         payload = _payload(SSH, _items(SSH, _iam())[0])
-        assert SSH_BODY_CANARY not in json.dumps(payload, default=str)
         assert payload["fingerprint"] == FINGERPRINT
-        assert payload["configuration"]["_hydrate"]["public_key"]["data"]["SSHPublicKey"]["Fingerprint"] == FINGERPRINT
+        key = payload["configuration"]["_hydrate"]["public_key"]["data"]["SSHPublicKey"]
+        assert (key["Fingerprint"], key["SSHPublicKeyBody"]) == (FINGERPRINT, SSH_BODY_CANARY)
 
     @pytest.mark.spec("req-aws-core-iam-credentials-10")
     def test_an_unanswered_ssh_key_read_leaves_the_fingerprint_unread(self) -> None:

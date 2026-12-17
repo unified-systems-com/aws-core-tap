@@ -288,12 +288,13 @@
       "reader": "landing_zone",
       "sensitivity": {
         "status": "reviewed_may_contain",
-        "basis": "Read the finding model's typed fields and botocore 1.43.103 accessanalyzer ListFindings (FindingSummary) and ListFindingsV2 (FindingSummaryV2) output shapes, 2026-10-02. botocore marks no member of either sensitive. The condition's values are not stored, only its keys.",
+        "basis": "Read the finding model's typed fields and botocore 1.43.103 accessanalyzer ListFindings (FindingSummary) and ListFindingsV2 (FindingSummaryV2) output shapes, 2026-10-02. botocore marks no member of either sensitive. The condition summary is stored with its values (George Q204, 2026-12-17, under ruling Q192c: only secrets are withheld; until then only its keys were kept).",
         "locations": [
           { "path": "principal", "category": "other", "reason": "The principals the resource grants access to: external account ids, ARNs or a wildcard.", "evidence": "reviewer_judgement" },
           { "path": "resource_arn", "category": "customer_content", "reason": "The resource's ARN, which carries operator-chosen names.", "evidence": "reviewer_judgement" },
           { "path": "name", "category": "customer_content", "reason": "Built from the resource type and the last segment of its ARN (an operator-chosen name).", "evidence": "reviewer_judgement" },
-          { "path": "error", "category": "free_text", "reason": "Access Analyzer's error text for the finding.", "evidence": "reviewer_judgement" }
+          { "path": "error", "category": "free_text", "reason": "Access Analyzer's error text for the finding.", "evidence": "reviewer_judgement" },
+          { "path": "condition", "category": "access_policy", "reason": "The condition keys the access is granted under, with their values: organization ids, VPC and VPC endpoint ids, source IP ranges, account ids.", "evidence": "reviewer_judgement" }
         ]
       }
     },
