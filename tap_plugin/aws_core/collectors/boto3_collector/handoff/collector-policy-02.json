@@ -5,6 +5,8 @@
       "Sid": "ReadCloudfront",
       "Effect": "Allow",
       "Action": [
+        "cloudfront:GetOriginAccessControl",
+        "cloudfront:ListDistributions",
         "cloudfront:ListTagsForResource"
       ],
       "Resource": "*"
@@ -139,8 +141,7 @@
         "cognito-idp:ListResourceServers",
         "cognito-idp:ListTagsForResource",
         "cognito-idp:ListUserPoolClients",
-        "cognito-idp:ListUserPools",
-        "cognito-idp:ListUsers"
+        "cognito-idp:ListUserPools"
       ],
       "Resource": "*"
     },
@@ -162,8 +163,18 @@
       "Effect": "Allow",
       "Action": [
         "config:DescribeAggregationAuthorizations",
+        "config:DescribeComplianceByConfigRule",
+        "config:DescribeConfigRules",
+        "config:DescribeConfigurationAggregators",
+        "config:DescribeConfigurationRecorderStatus",
+        "config:DescribeConfigurationRecorders",
+        "config:DescribeConformancePacks",
+        "config:DescribeDeliveryChannels",
         "config:DescribeOrganizationConfigRules",
         "config:DescribeOrganizationConformancePacks",
+        "config:GetConformancePackComplianceSummary",
+        "config:GetCustomRulePolicy",
+        "config:ListConfigurationRecorders",
         "config:ListConnectors",
         "config:ListStoredQueries",
         "config:ListTagsForResource"
@@ -211,6 +222,26 @@
       "Resource": "*"
     },
     {
+      "Sid": "ReadControltower",
+      "Effect": "Allow",
+      "Action": [
+        "controltower:DescribeLandingZoneConfiguration",
+        "controltower:GetAvailableUpdates",
+        "controltower:GetHomeRegion",
+        "controltower:GetLandingZone",
+        "controltower:GetLandingZoneDriftStatus",
+        "controltower:GetLandingZoneStatus",
+        "controltower:ListEnabledBaselines",
+        "controltower:ListEnabledControls",
+        "controltower:ListGuardrailsForTarget",
+        "controltower:ListLandingZones",
+        "controltower:ListManagedAccounts",
+        "controltower:ListManagedOrganizationalUnits",
+        "controltower:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "ReadDatabrew",
       "Effect": "Allow",
       "Action": [
@@ -253,52 +284,6 @@
         "dax:DescribeParameterGroups",
         "dax:DescribeSubnetGroups",
         "dax:ListTags"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadDetective",
-      "Effect": "Allow",
-      "Action": [
-        "detective:ListGraphs",
-        "detective:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadDirectconnect",
-      "Effect": "Allow",
-      "Action": [
-        "directconnect:DescribeConnections",
-        "directconnect:DescribeDirectConnectGateways",
-        "directconnect:DescribeLags",
-        "directconnect:DescribeTags",
-        "directconnect:DescribeVirtualInterfaces"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadDlm",
-      "Effect": "Allow",
-      "Action": [
-        "dlm:GetLifecyclePolicies"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadDms",
-      "Effect": "Allow",
-      "Action": [
-        "dms:DescribeCertificates",
-        "dms:DescribeDataMigrations",
-        "dms:DescribeEndpoints",
-        "dms:DescribeReplicationConfigs",
-        "dms:DescribeReplicationInstances",
-        "dms:DescribeReplicationTasks",
-        "dms:ListDataProviders",
-        "dms:ListInstanceProfiles",
-        "dms:ListMigrationProjects",
-        "dms:ListTagsForResource"
       ],
       "Resource": "*"
     }

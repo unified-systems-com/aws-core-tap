@@ -2,6 +2,52 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "ReadDetective",
+      "Effect": "Allow",
+      "Action": [
+        "detective:ListGraphs",
+        "detective:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadDirectconnect",
+      "Effect": "Allow",
+      "Action": [
+        "directconnect:DescribeConnections",
+        "directconnect:DescribeDirectConnectGateways",
+        "directconnect:DescribeLags",
+        "directconnect:DescribeTags",
+        "directconnect:DescribeVirtualInterfaces"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadDlm",
+      "Effect": "Allow",
+      "Action": [
+        "dlm:GetLifecyclePolicies"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadDms",
+      "Effect": "Allow",
+      "Action": [
+        "dms:DescribeCertificates",
+        "dms:DescribeDataMigrations",
+        "dms:DescribeEndpoints",
+        "dms:DescribeReplicationConfigs",
+        "dms:DescribeReplicationInstances",
+        "dms:DescribeReplicationTasks",
+        "dms:ListDataProviders",
+        "dms:ListInstanceProfiles",
+        "dms:ListMigrationProjects",
+        "dms:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "ReadDrs",
       "Effect": "Allow",
       "Action": [
@@ -119,6 +165,8 @@
         "ec2:DescribeVpnConcentrators",
         "ec2:DescribeVpnConnections",
         "ec2:DescribeVpnGateways",
+        "ec2:GetEbsDefaultKmsKeyId",
+        "ec2:GetEbsEncryptionByDefault",
         "ec2:GetIpamPoolCidrs",
         "ec2:GetNetworkInsightsAccessScopeAnalysisFindings"
       ],
@@ -184,48 +232,6 @@
         "eks:ListNodegroups",
         "eks:ListPodIdentityAssociations",
         "eks:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadElasticache",
-      "Effect": "Allow",
-      "Action": [
-        "elasticache:DescribeCacheClusters",
-        "elasticache:DescribeCacheParameterGroups",
-        "elasticache:DescribeCacheSecurityGroups",
-        "elasticache:DescribeCacheSubnetGroups",
-        "elasticache:DescribeGlobalReplicationGroups",
-        "elasticache:DescribeReplicationGroups",
-        "elasticache:DescribeServerlessCacheSnapshots",
-        "elasticache:DescribeServerlessCaches",
-        "elasticache:DescribeSnapshots",
-        "elasticache:DescribeUserGroups",
-        "elasticache:DescribeUsers",
-        "elasticache:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadElasticbeanstalk",
-      "Effect": "Allow",
-      "Action": [
-        "elasticbeanstalk:DescribeApplicationVersions",
-        "elasticbeanstalk:DescribeApplications",
-        "elasticbeanstalk:DescribeEnvironments",
-        "elasticbeanstalk:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadElasticfilesystem",
-      "Effect": "Allow",
-      "Action": [
-        "elasticfilesystem:DescribeAccessPoints",
-        "elasticfilesystem:DescribeFileSystems",
-        "elasticfilesystem:DescribeMountTargets",
-        "elasticfilesystem:DescribeTags",
-        "elasticfilesystem:ListTagsForResource"
       ],
       "Resource": "*"
     }

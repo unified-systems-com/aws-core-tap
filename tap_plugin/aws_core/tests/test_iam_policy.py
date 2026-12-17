@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
+
+import botocore.session
 
 from tap_plugin.aws_core.collectors.boto3_collector import iam_policy as iam
 from tap_plugin.aws_core.collectors.boto3_collector.manifest import manifest_entries
@@ -69,3 +75,140 @@ def test_cloudwatch_is_granted_under_its_iam_namespace() -> None:
     allowed = {a for t in _handoff_files().values() for s in json.loads(t)["Statement"] if s["Effect"] == "Allow" for a in s["Action"]}
     assert not [a for a in allowed if a.startswith("monitoring:")]
     assert "cloudwatch:DescribeInsightRules" in allowed
+
+
+# --- the reads the Python makes, as if no managed policy covered them (aws-core-tap#360) ------------------------------
+
+_CONTINUATION = {"Marker", "NextMarker", "NextToken", "nextToken", "ContinuationToken", "NextContinuationToken"}
+
+
+def _from_shape(shape: Any, name: str = "", depth: int = 0) -> Any:
+    """A value of botocore output ``shape`` with one element in every list, so a reader walks into each item and makes
+    the per-item calls that follow a listing. No continuation marker and ``IsTruncated`` false: one page, read to its
+    end. An ARN-named member gets an IAM user ARN, so readers that parse it can."""
+    if depth > 6:
+        return None
+    if shape.type_name == "structure":
+        return {
+            member: value
+            for member, member_shape in shape.members.items()
+            if member not in _CONTINUATION
+            for value in [_from_shape(member_shape, member, depth + 1)]
+            if value is not None
+        }
+    if shape.type_name == "list":
+        item = _from_shape(shape.member, name, depth + 1)
+        return [] if item is None else [item]
+    if shape.type_name == "map":
+        return {}
+    if shape.type_name == "boolean":
+        return False
+    if shape.type_name in {"integer", "long", "float", "double"}:
+        return 1
+    if shape.type_name == "timestamp":
+        return datetime(2026, 1, 1, tzinfo=UTC)
+    if shape.type_name == "blob":
+        return b""
+    if "arn" in name.lower():
+        return "arn:aws:iam::111122223333:user/reader"
+    return "reader"
+
+
+class _RecordingClient:
+    """A client for one service that records every operation a reader calls and answers it from botocore's output
+    shape. It never paginates, so each call is one recorded operation."""
+
+    def __init__(self, service: str, calls: set[tuple[str, str]]) -> None:
+        self._service, self._calls = service, calls
+        self._model = botocore.session.get_session().get_service_model(service)
+        self.meta = SimpleNamespace(region_name="us-east-1", partition="aws", service_model=self._model)
+
+    def can_paginate(self, method: str) -> bool:
+        return False
+
+    def __getattr__(self, method: str) -> Any:
+        operations = iam.operations_of(self._service)
+        if method not in operations:
+            raise AttributeError(method)
+        operation = operations[method]
+
+        def call(**_: Any) -> Any:
+            self._calls.add((self._service, operation))
+            output = self._model.operation_model(operation).output_shape
+            return {} if output is None else _from_shape(output)
+
+        return call
+
+
+def _iam_reader_functions() -> list[str]:
+    """Every function in ``customfns.py`` that builds the IAM client through ``_iam_client`` (read from the source, so
+    a new IAM reader is covered without editing this test)."""
+    tree = ast.parse((iam.HERE / "customfns.py").read_text())
+    return sorted(
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and not node.name.startswith("_")
+        and any(isinstance(n, ast.Call) and iam._call_name(n) == "_iam_client" for n in ast.walk(node))
+    )
+
+
+def test_every_iam_read_the_customfns_readers_make_is_granted() -> None:
+    """Run each IAM reader in ``customfns.py`` against recording clients and require every operation it calls to be in
+    the generated policy's inventory. The handoff templates attach ``SecurityAudit``, which would hide a gap here; the
+    generated documents must stand on their own (aws-core-tap#360)."""
+    from tap_plugin.aws_core.collectors.boto3_collector import customfns
+
+    calls: set[tuple[str, str]] = set()
+    clients: dict[str, _RecordingClient] = {}
+
+    def client_for(service: str) -> _RecordingClient:
+        return clients.setdefault(service, _RecordingClient(service, calls))
+
+    readers = _iam_reader_functions()
+    assert len(readers) >= 10, readers
+    for name in readers:
+        try:
+            for _ in getattr(customfns, name)(None, client_for=client_for):
+                pass
+        except Exception:  # noqa: BLE001 - a reader may refuse the synthetic answer; the calls it made still count
+            continue
+    iam_calls = {op for service, op in calls if service == "iam"}
+    # Not vacuous: the listings #360 named are among the calls made.
+    assert {"ListRoles", "ListPolicies", "ListOpenIDConnectProviders", "GetSAMLProvider", "ListVirtualMFADevices"} <= iam_calls
+    skip = set(iam.overrides()["no_permission_needed"]) | set(iam.overrides().get("gated", {}))
+    granted = iam.inventory()
+    missing = sorted(p for p in calls if p not in granted and f"{p[0]}:{p[1]}" not in skip)
+    assert not missing, missing
+
+
+def test_the_iam_client_helpers_name_their_service() -> None:
+    """``_run_client(session, client_for, "iam")`` and ``_iam_client(session, client_for)`` are client-building calls
+    the per-function scan reads; neither attributes a bare ``list_users`` to another service (aws-core-tap#360)."""
+    inventory = iam.inventory()
+    assert ("iam", "ListOpenIDConnectProviders") in inventory
+    assert ("organizations", "DescribeAccount") in inventory
+    assert ("cognito-idp", "ListUsers") not in inventory  # the user pool's users are not collected
+
+
+def test_every_declared_operation_is_granted() -> None:
+    """Every ``(service, operation)`` a reader module declares in ``PAGINATED_OPERATIONS`` / ``SINGLE_OPERATIONS`` is
+    in the inventory: the landing-zone and findings readers go through a shared page loop the per-function scan
+    cannot see (aws-core-tap#360)."""
+    import importlib
+    import pkgutil
+
+    from tap_plugin.aws_core.collectors import boto3_collector
+
+    granted = iam.inventory() | iam.gated_inventory()
+    skip = set(iam.overrides()["no_permission_needed"])
+    missing = []
+    for module_info in pkgutil.iter_modules(boto3_collector.__path__):
+        module = importlib.import_module(f"{boto3_collector.__name__}.{module_info.name}")
+        for attr in ("PAGINATED_OPERATIONS", "SINGLE_OPERATIONS"):
+            for element in getattr(module, attr, ()) or ():
+                service, method = ("organizations", element) if isinstance(element, str) else element
+                operation = iam.operations_of(service)[method]
+                if (service, operation) not in granted and f"{service}:{operation}" not in skip:
+                    missing.append((module_info.name, service, operation))
+    assert not missing, missing

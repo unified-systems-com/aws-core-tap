@@ -404,7 +404,9 @@ class TestIdentityCenter:
         store = _Client(**{k: v for k, v in canned.items() if k == "list_users"})
         return lambda service: {"sso-admin": sso, "identitystore": store}[service]
 
-    def test_only_the_identifying_names_leave_the_user_reader(self) -> None:
+    @pytest.mark.spec("req-aws-collector-redaction-4")
+    def test_the_whole_profile_leaves_the_user_reader(self) -> None:
+        """Ruling Q192c: nothing that is not secret material is withheld, so the profile is kept as AWS returns it."""
         from tap_plugin.aws_core.collectors.boto3_collector.customfns import identity_center_users_described
 
         profile = {
@@ -417,9 +419,7 @@ class TestIdentityCenter:
             "Title": "SRE",
         }
         [user] = list(identity_center_users_described(None, client_for=self._clients(list_users={"Users": [profile]})))
-        assert set(user) == {"IdentityStoreId", "UserId", "UserName", "DisplayName", "_key"}
-        assert user["_key"] == "d-1:u-1"
-        assert "555" not in str(user) and "Springfield" not in str(user)
+        assert user == {**profile, "IdentityStoreId": "d-1", "_key": "d-1:u-1"}
 
     def test_an_identity_store_that_cannot_be_listed_is_a_loud_gap(self) -> None:
         from tap_plugin.aws_core.collectors.boto3_collector.customfns import identity_center_users_described
@@ -504,19 +504,29 @@ class TestSns:
         yielded, gap = _run_to_the_gap(sns_topics_described, "sns", blocked)
         assert yielded == [] and self.ARN in gap
 
-    def test_the_endpoint_never_leaves_and_unconfirmed_subscriptions_are_not_collected(self) -> None:
+    @pytest.mark.spec("req-aws-collector-redaction-4")
+    def test_the_endpoint_is_kept_a_url_loses_its_credentials_and_unconfirmed_ones_are_not_collected(self) -> None:
         from tap_plugin.aws_core.collectors.boto3_collector.customfns import sns_subscriptions_listed
 
         client = _Client(
             list_subscriptions={
                 "Subscriptions": [
                     {"SubscriptionArn": self.ARN + ":1111", "TopicArn": self.ARN, "Protocol": "email", "Owner": "1", "Endpoint": "alice@example.com"},
+                    {"SubscriptionArn": self.ARN + ":2222", "TopicArn": self.ARN, "Protocol": "sms", "Endpoint": "+15550100"},
+                    {
+                        "SubscriptionArn": self.ARN + ":3333",
+                        "TopicArn": self.ARN,
+                        "Protocol": "https",
+                        "Endpoint": "https://u:LEAK_CANARY@hook.example/in?sig=LEAK_CANARY#frag",
+                    },
                     {"SubscriptionArn": "PendingConfirmation", "TopicArn": self.ARN, "Protocol": "https", "Endpoint": "https://u:p@host"},
                 ]
             }
         )
-        [sub] = _run(sns_subscriptions_listed, "sns", client)
-        assert "Endpoint" not in sub and "alice@example.com" not in str(sub) and sub["Protocol"] == "email"
+        email, sms, https = _run(sns_subscriptions_listed, "sns", client)
+        assert (email["Endpoint"], email["Protocol"]) == ("alice@example.com", "email")
+        assert sms["Endpoint"] == "+15550100"
+        assert https["Endpoint"] == "https://hook.example/in" and "LEAK_CANARY" not in str(https)
 
 
 class TestEventBridge:
@@ -627,12 +637,13 @@ class TestGuardDutyChildren:
             list(guardduty_filters_described(None, client_for=client_for))
         assert "known" in str(gap.value)
 
-    def test_the_member_email_never_leaves_the_reader(self) -> None:
+    @pytest.mark.spec("req-aws-collector-redaction-4")
+    def test_the_member_email_is_kept(self) -> None:
         from tap_plugin.aws_core.collectors.boto3_collector.customfns import guardduty_members_described
 
         client_for = self._client(list_members={"Members": [{"AccountId": "999988887777", "Email": "owner@example.com", "RelationshipStatus": "Enabled"}]})
         [member] = list(guardduty_members_described(None, client_for=client_for))
-        assert "Email" not in member and "owner@example.com" not in str(member)
+        assert member["Email"] == "owner@example.com"
         assert member["_key"] == f"{self.DET}/member/999988887777"
 
 

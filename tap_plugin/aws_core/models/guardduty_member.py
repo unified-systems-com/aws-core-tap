@@ -9,7 +9,7 @@ from tap_grid.models import BaseModel
 
 
 class GuarddutyMember(BaseModel):
-    """A GuardDuty member account: an account whose findings an administrator account can see. The member's email address is never collected."""
+    """A GuardDuty member account: an account whose findings an administrator account can see. The member's email address is kept in configuration as AWS returns it."""
 
     ENTITY_TYPE: ClassVar[str] = "aws_core__aws_guardduty_member"
     ENTITY_NAME: ClassVar[str] = "GuardDuty Member"

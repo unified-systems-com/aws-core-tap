@@ -68,9 +68,15 @@ CODE_MODULES = (
 #: Modules whose reads go through a shared reader helper (``self.r.walk("inspector2", ...)``), which the per-function
 #: scan cannot see, and which therefore declare every operation they make as module-level literal tuples
 #: ``PAGINATED_OPERATIONS`` / ``SINGLE_OPERATIONS`` of ``(service, snake_operation)`` (aws-core-tap#261).
-DECLARED_OPERATION_MODULES = ("inspector.py", "iam_credentials.py", "iam_inline_policies.py")
+DECLARED_OPERATION_MODULES = (
+    "inspector.py", "iam_credentials.py", "iam_inline_policies.py", "landing_zone.py", "findings.py",
+)  # fmt: skip
 _DECLARED_OPERATION_NAMES = frozenset({"PAGINATED_OPERATIONS", "SINGLE_OPERATIONS"})
-_CLIENT_CALLS = {"client_for", "client", "get_client", "_client", "make_client"}
+#: Calls that build a client, whose first string argument names the service: ``client_for("sns")``,
+#: ``_run_client(session, client_for, "iam")``.
+_CLIENT_CALLS = {"client_for", "client", "get_client", "_client", "make_client", "_run_client"}
+#: Calls that build a client for one fixed service and name it nowhere in their arguments (aws-core-tap#360).
+_FIXED_SERVICE_CLIENT_CALLS = {"_iam_client": "iam"}
 _OP_WORD = re.compile(r"^([a-z]+(_[a-z0-9]+)+|[A-Z][A-Za-z0-9]+)$")
 
 _session = botocore.session.get_session()
@@ -128,6 +134,17 @@ def _string_args(call: ast.Call) -> list[str]:
     return values
 
 
+def _client_services(call: ast.Call) -> set[str]:
+    """The botocore services a client-building call names: the first string argument of a ``_CLIENT_CALLS`` call, or
+    the one service a ``_FIXED_SERVICE_CLIENT_CALLS`` helper always builds. Empty for any other call."""
+    name = _call_name(call)
+    if name in _FIXED_SERVICE_CLIENT_CALLS:
+        return {_FIXED_SERVICE_CLIENT_CALLS[name]}
+    if name in _CLIENT_CALLS:
+        return {s for s in _string_args(call)[:1] if s in _services}
+    return set()
+
+
 def _code_pairs() -> set[tuple[str, str]]:
     """Operations the collector's Python names. Per function: every service it builds a client for, crossed with every
     operation-shaped name it uses (a method called on a client, or a string handed to a helper) that the service has."""
@@ -139,16 +156,15 @@ def _code_pairs() -> set[tuple[str, str]]:
         tree = ast.parse(path.read_text())
         module_services: set[str] = set()
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and _call_name(node) in _CLIENT_CALLS:
-                module_services |= {s for s in _string_args(node)[:1] if s in _services}
+            if isinstance(node, ast.Call):
+                module_services |= _client_services(node)
         scopes: list[ast.AST] = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))] or [tree]
         for scope in scopes:
             services: set[str] = set()
             names: set[str] = set()
             for node in ast.walk(scope):
                 if isinstance(node, ast.Call):
-                    if _call_name(node) in _CLIENT_CALLS:
-                        services |= {s for s in _string_args(node)[:1] if s in _services}
+                    services |= _client_services(node)
                     if isinstance(node.func, ast.Attribute):
                         names.add(node.func.attr)
                     names |= {s for s in _string_args(node) if _OP_WORD.match(s)}

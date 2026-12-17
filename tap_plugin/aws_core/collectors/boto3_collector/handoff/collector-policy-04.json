@@ -2,6 +2,48 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "ReadElasticache",
+      "Effect": "Allow",
+      "Action": [
+        "elasticache:DescribeCacheClusters",
+        "elasticache:DescribeCacheParameterGroups",
+        "elasticache:DescribeCacheSecurityGroups",
+        "elasticache:DescribeCacheSubnetGroups",
+        "elasticache:DescribeGlobalReplicationGroups",
+        "elasticache:DescribeReplicationGroups",
+        "elasticache:DescribeServerlessCacheSnapshots",
+        "elasticache:DescribeServerlessCaches",
+        "elasticache:DescribeSnapshots",
+        "elasticache:DescribeUserGroups",
+        "elasticache:DescribeUsers",
+        "elasticache:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadElasticbeanstalk",
+      "Effect": "Allow",
+      "Action": [
+        "elasticbeanstalk:DescribeApplicationVersions",
+        "elasticbeanstalk:DescribeApplications",
+        "elasticbeanstalk:DescribeEnvironments",
+        "elasticbeanstalk:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadElasticfilesystem",
+      "Effect": "Allow",
+      "Action": [
+        "elasticfilesystem:DescribeAccessPoints",
+        "elasticfilesystem:DescribeFileSystems",
+        "elasticfilesystem:DescribeMountTargets",
+        "elasticfilesystem:DescribeTags",
+        "elasticfilesystem:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "ReadElasticloadbalancing",
       "Effect": "Allow",
       "Action": [
@@ -205,7 +247,11 @@
       "Effect": "Allow",
       "Action": [
         "guardduty:DescribePublishingDestination",
+        "guardduty:GetAdministratorAccount",
+        "guardduty:GetDetector",
         "guardduty:GetFilter",
+        "guardduty:GetFindings",
+        "guardduty:GetFindingsStatistics",
         "guardduty:GetIPSet",
         "guardduty:GetMalwareProtectionPlan",
         "guardduty:GetThreatEntitySet",
@@ -214,6 +260,7 @@
         "guardduty:ListCustomDetectionRuleAssociations",
         "guardduty:ListDetectors",
         "guardduty:ListFilters",
+        "guardduty:ListFindings",
         "guardduty:ListIPSets",
         "guardduty:ListMalwareProtectionPlans",
         "guardduty:ListMembers",
@@ -222,67 +269,6 @@
         "guardduty:ListThreatEntitySets",
         "guardduty:ListThreatIntelSets",
         "guardduty:ListTrustedEntitySets"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadIam",
-      "Effect": "Allow",
-      "Action": [
-        "iam:GetAccessKeyLastUsed",
-        "iam:GetAccountPasswordPolicy",
-        "iam:GetCredentialReport",
-        "iam:GetGroup",
-        "iam:GetGroupPolicy",
-        "iam:GetLoginProfile",
-        "iam:GetPolicyVersion",
-        "iam:GetRole",
-        "iam:GetRolePolicy",
-        "iam:GetSSHPublicKey",
-        "iam:GetUser",
-        "iam:GetUserPolicy",
-        "iam:ListAccessKeys",
-        "iam:ListAttachedGroupPolicies",
-        "iam:ListAttachedRolePolicies",
-        "iam:ListAttachedUserPolicies",
-        "iam:ListGroupPolicies",
-        "iam:ListGroups",
-        "iam:ListInstanceProfileTags",
-        "iam:ListMFADeviceTags",
-        "iam:ListMFADevices",
-        "iam:ListOpenIDConnectProviderTags",
-        "iam:ListPolicyTags",
-        "iam:ListRolePolicies",
-        "iam:ListRoleTags",
-        "iam:ListRoles",
-        "iam:ListSSHPublicKeys",
-        "iam:ListServerCertificateTags",
-        "iam:ListServiceSpecificCredentials",
-        "iam:ListSigningCertificates",
-        "iam:ListUserPolicies",
-        "iam:ListUserTags",
-        "iam:ListUsers"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadIdentitystore",
-      "Effect": "Allow",
-      "Action": [
-        "identitystore:ListGroups",
-        "identitystore:ListUsers"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadInspector",
-      "Effect": "Allow",
-      "Action": [
-        "inspector:DescribeAssessmentTargets",
-        "inspector:DescribeAssessmentTemplates",
-        "inspector:ListAssessmentTargets",
-        "inspector:ListAssessmentTemplates",
-        "inspector:ListTagsForResource"
       ],
       "Resource": "*"
     }

@@ -1773,9 +1773,9 @@ def _identity_center_instances(client_for: Any) -> list[dict[str, Any]]:
 def identity_center_users_described(session: Any, *, client_for: Any) -> Iterator[dict[str, Any]]:
     """Enumerate the users of each Identity Center instance's identity store (regional).
 
-    ``ListUsers`` returns a full personal profile (emails, phone numbers, addresses, ...) and botocore marks
-    every member of it sensitive. Only the identifying names are kept: the item holds the ids, ``UserName``
-    and ``DisplayName``, and nothing else leaves the reader. ``_key`` is ``identity_store_id:user_id``, the
+    ``ListUsers`` returns the user's whole profile (names, emails, phone numbers, addresses, ...) and botocore
+    marks every member of it sensitive. None of it is secret, so the user is kept as AWS returns it, with
+    ``IdentityStoreId`` and ``_key`` added (ruling Q192c, 2026-12-17). ``_key`` is ``identity_store_id:user_id``, the
     form the group node uses. An identity store that cannot be listed is a gap (:func:`_undescribed`).
     """
     client = client_for("identitystore")
@@ -1791,13 +1791,7 @@ def identity_center_users_described(session: Any, *, client_for: Any) -> Iterato
                 for user in page.get("Users", []):
                     user_id = user.get("UserId")
                     if user_id:
-                        yield {
-                            "IdentityStoreId": store,
-                            "UserId": user_id,
-                            "UserName": user.get("UserName"),
-                            "DisplayName": user.get("DisplayName"),
-                            "_key": f"{store}:{user_id}",
-                        }
+                        yield {**user, "IdentityStoreId": store, "_key": f"{store}:{user_id}"}
         except BotoCoreError, ClientError:
             failed.append(str(store))
     if failed:
@@ -1942,14 +1936,23 @@ def sns_topics_described(session: Any, *, client_for: Any) -> Iterator[dict[str,
 def sns_subscriptions_listed(session: Any, *, client_for: Any) -> Iterator[dict[str, Any]]:
     """Enumerate SNS subscriptions (regional). A subscription still awaiting confirmation (or deleted) is
     reported with the literal ``PendingConfirmation``/``Deleted`` in place of its ARN, which is not an
-    identity, so it is not collected. The endpoint (an email address, a phone number, or a URL that can carry
-    credentials) is dropped here and never leaves the reader."""
+    identity, so it is not collected. The endpoint is kept as AWS returns it (an email address, a phone number, an
+    ARN), except an HTTP(S) URL, which is reduced to scheme, host and path (:func:`without_credentials`): a
+    token in its query string or user info never leaves the reader (ruling Q192c, 2026-12-17)."""
     client = client_for("sns")
     for page in _pages(client, "list_subscriptions"):
         for sub in page.get("Subscriptions", []):
             arn = sub.get("SubscriptionArn")
             if arn and arn.startswith("arn:"):
-                yield {k: v for k, v in sub.items() if k != "Endpoint"}
+                yield _sns_subscription(sub)
+
+
+def _sns_subscription(sub: dict[str, Any]) -> dict[str, Any]:
+    """One listed subscription with an HTTP(S) endpoint reduced to scheme, host and path; any other endpoint as is."""
+    endpoint = sub.get("Endpoint")
+    if isinstance(endpoint, str) and str(sub.get("Protocol") or "").lower() in {"http", "https"}:
+        return {**sub, "Endpoint": without_credentials(endpoint)}
+    return sub
 
 
 def _eventbridge_items(client_for: Any, method: str, list_key: str) -> Iterator[dict[str, Any]]:
@@ -2292,7 +2295,8 @@ def guardduty_publishing_destinations_described(session: Any, *, client_for: Any
 
 def guardduty_members_described(session: Any, *, client_for: Any) -> Iterator[dict[str, Any]]:
     """Enumerate the member accounts of each GuardDuty detector (regional). ``ListMembers`` returns the member's
-    email address, which botocore marks sensitive; the reader drops it."""
+    email address, which botocore marks sensitive. It is kept: it is the member account's contact address, not a
+    secret (ruling Q192c, 2026-12-17)."""
     client = client_for("guardduty")
     account, region = _account_id(client_for), _client_region(client)
     for detector in _guardduty_detector_ids(client):
@@ -2302,7 +2306,7 @@ def guardduty_members_described(session: Any, *, client_for: Any) -> Iterator[di
                 if member_account:
                     yield with_edge_reads(
                         {
-                            **{k: v for k, v in member.items() if k != "Email"},
+                            **member,
                             "ParentDetectorId": detector,
                             "_key": f"{detector}/member/{member_account}",
                             "_detector_key": f"{account}:{region}:{detector}",

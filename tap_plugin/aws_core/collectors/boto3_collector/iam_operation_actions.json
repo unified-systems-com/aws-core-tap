@@ -13,6 +13,18 @@
    ],
    "dropped": []
   },
+  "accessanalyzer:list_findings": {
+   "actions": [
+    "access-analyzer:ListFindings"
+   ],
+   "dropped": []
+  },
+  "accessanalyzer:list_findings_v2": {
+   "actions": [
+    "access-analyzer:ListFindings"
+   ],
+   "dropped": []
+  },
   "accessanalyzer:list_tags_for_resource": {
    "actions": [
     "access-analyzer:ListTagsForResource"
@@ -190,6 +202,36 @@
   "apigatewayv2:list_routing_rules": {
    "actions": [
     "apigateway:ListRoutingRules"
+   ],
+   "dropped": []
+  },
+  "appconfig:list_applications": {
+   "actions": [
+    "appconfig:ListApplications"
+   ],
+   "dropped": []
+  },
+  "appconfig:list_configuration_profiles": {
+   "actions": [
+    "appconfig:ListConfigurationProfiles"
+   ],
+   "dropped": []
+  },
+  "appconfig:list_deployment_strategies": {
+   "actions": [
+    "appconfig:ListDeploymentStrategies"
+   ],
+   "dropped": []
+  },
+  "appconfig:list_environments": {
+   "actions": [
+    "appconfig:ListEnvironments"
+   ],
+   "dropped": []
+  },
+  "appconfig:list_experiment_definitions": {
+   "actions": [
+    "appconfig:ListExperimentDefinitions"
    ],
    "dropped": []
   },
@@ -727,6 +769,18 @@
    ],
    "dropped": []
   },
+  "cloudfront:get_origin_access_control": {
+   "actions": [
+    "cloudfront:GetOriginAccessControl"
+   ],
+   "dropped": []
+  },
+  "cloudfront:list_distributions": {
+   "actions": [
+    "cloudfront:ListDistributions"
+   ],
+   "dropped": []
+  },
   "cloudfront:list_tags_for_resource": {
    "actions": [
     "cloudfront:ListTagsForResource"
@@ -778,6 +832,12 @@
   "cloudwatch:describe_alarms": {
    "actions": [
     "cloudwatch:DescribeAlarms"
+   ],
+   "dropped": []
+  },
+  "cloudwatch:describe_insight_rules": {
+   "actions": [
+    "cloudwatch:DescribeInsightRules"
    ],
    "dropped": []
   },
@@ -1058,12 +1118,6 @@
    ],
    "dropped": []
   },
-  "cognito-idp:list_users": {
-   "actions": [
-    "cognito-idp:ListUsers"
-   ],
-   "dropped": []
-  },
   "comprehend:describe_flywheel": {
    "actions": [
     "comprehend:DescribeFlywheel"
@@ -1106,6 +1160,48 @@
    ],
    "dropped": []
   },
+  "config:describe_compliance_by_config_rule": {
+   "actions": [
+    "config:DescribeComplianceByConfigRule"
+   ],
+   "dropped": []
+  },
+  "config:describe_config_rules": {
+   "actions": [
+    "config:DescribeConfigRules"
+   ],
+   "dropped": []
+  },
+  "config:describe_configuration_aggregators": {
+   "actions": [
+    "config:DescribeConfigurationAggregators"
+   ],
+   "dropped": []
+  },
+  "config:describe_configuration_recorder_status": {
+   "actions": [
+    "config:DescribeConfigurationRecorderStatus"
+   ],
+   "dropped": []
+  },
+  "config:describe_configuration_recorders": {
+   "actions": [
+    "config:DescribeConfigurationRecorders"
+   ],
+   "dropped": []
+  },
+  "config:describe_conformance_packs": {
+   "actions": [
+    "config:DescribeConformancePacks"
+   ],
+   "dropped": []
+  },
+  "config:describe_delivery_channels": {
+   "actions": [
+    "config:DescribeDeliveryChannels"
+   ],
+   "dropped": []
+  },
   "config:describe_organization_config_rules": {
    "actions": [
     "config:DescribeOrganizationConfigRules"
@@ -1115,6 +1211,24 @@
   "config:describe_organization_conformance_packs": {
    "actions": [
     "config:DescribeOrganizationConformancePacks"
+   ],
+   "dropped": []
+  },
+  "config:get_conformance_pack_compliance_summary": {
+   "actions": [
+    "config:GetConformancePackComplianceSummary"
+   ],
+   "dropped": []
+  },
+  "config:get_custom_rule_policy": {
+   "actions": [
+    "config:GetCustomRulePolicy"
+   ],
+   "dropped": []
+  },
+  "config:list_configuration_recorders": {
+   "actions": [
+    "config:ListConfigurationRecorders"
    ],
    "dropped": []
   },
@@ -1327,6 +1441,44 @@
    ],
    "dropped": []
   },
+  "controltower:get_landing_zone": {
+   "actions": [
+    "controltower:DescribeLandingZoneConfiguration",
+    "controltower:GetAvailableUpdates",
+    "controltower:GetLandingZone",
+    "controltower:GetLandingZoneDriftStatus",
+    "controltower:GetLandingZoneStatus"
+   ],
+   "dropped": []
+  },
+  "controltower:list_enabled_baselines": {
+   "actions": [
+    "controltower:ListEnabledBaselines",
+    "controltower:ListManagedAccounts",
+    "controltower:ListManagedOrganizationalUnits"
+   ],
+   "dropped": []
+  },
+  "controltower:list_enabled_controls": {
+   "actions": [
+    "controltower:ListEnabledControls",
+    "controltower:ListGuardrailsForTarget"
+   ],
+   "dropped": []
+  },
+  "controltower:list_landing_zones": {
+   "actions": [
+    "controltower:GetHomeRegion",
+    "controltower:ListLandingZones"
+   ],
+   "dropped": []
+  },
+  "controltower:list_tags_for_resource": {
+   "actions": [
+    "controltower:ListTagsForResource"
+   ],
+   "dropped": []
+  },
   "databrew:list_datasets": {
    "actions": [
     "databrew:ListDatasets"
@@ -1456,6 +1608,12 @@
   "directconnect:describe_direct_connect_gateways": {
    "actions": [
     "directconnect:DescribeDirectConnectGateways"
+   ],
+   "dropped": []
+  },
+  "directconnect:describe_lags": {
+   "actions": [
+    "directconnect:DescribeLags"
    ],
    "dropped": []
   },
@@ -2134,6 +2292,18 @@
    ],
    "dropped": []
   },
+  "ec2:get_ebs_default_kms_key_id": {
+   "actions": [
+    "ec2:GetEbsDefaultKmsKeyId"
+   ],
+   "dropped": []
+  },
+  "ec2:get_ebs_encryption_by_default": {
+   "actions": [
+    "ec2:GetEbsEncryptionByDefault"
+   ],
+   "dropped": []
+  },
   "ec2:get_ipam_pool_cidrs": {
    "actions": [
     "ec2:GetIpamPoolCidrs"
@@ -2527,6 +2697,12 @@
   "elbv2:describe_target_groups": {
    "actions": [
     "elasticloadbalancing:DescribeTargetGroups"
+   ],
+   "dropped": []
+  },
+  "elbv2:describe_target_health": {
+   "actions": [
+    "elasticloadbalancing:DescribeTargetHealth"
    ],
    "dropped": []
   },
@@ -3072,9 +3248,33 @@
    ],
    "dropped": []
   },
+  "guardduty:get_administrator_account": {
+   "actions": [
+    "guardduty:GetAdministratorAccount"
+   ],
+   "dropped": []
+  },
+  "guardduty:get_detector": {
+   "actions": [
+    "guardduty:GetDetector"
+   ],
+   "dropped": []
+  },
   "guardduty:get_filter": {
    "actions": [
     "guardduty:GetFilter"
+   ],
+   "dropped": []
+  },
+  "guardduty:get_findings": {
+   "actions": [
+    "guardduty:GetFindings"
+   ],
+   "dropped": []
+  },
+  "guardduty:get_findings_statistics": {
+   "actions": [
+    "guardduty:GetFindingsStatistics"
    ],
    "dropped": []
   },
@@ -3123,6 +3323,12 @@
   "guardduty:list_filters": {
    "actions": [
     "guardduty:ListFilters"
+   ],
+   "dropped": []
+  },
+  "guardduty:list_findings": {
+   "actions": [
+    "guardduty:ListFindings"
    ],
    "dropped": []
   },
@@ -3192,6 +3398,12 @@
    ],
    "dropped": []
   },
+  "iam:get_account_summary": {
+   "actions": [
+    "iam:GetAccountSummary"
+   ],
+   "dropped": []
+  },
   "iam:get_credential_report": {
    "actions": [
     "iam:GetCredentialReport"
@@ -3216,6 +3428,12 @@
    ],
    "dropped": []
   },
+  "iam:get_open_id_connect_provider": {
+   "actions": [
+    "iam:GetOpenIDConnectProvider"
+   ],
+   "dropped": []
+  },
   "iam:get_policy_version": {
    "actions": [
     "iam:GetPolicyVersion"
@@ -3231,6 +3449,12 @@
   "iam:get_role_policy": {
    "actions": [
     "iam:GetRolePolicy"
+   ],
+   "dropped": []
+  },
+  "iam:get_saml_provider": {
+   "actions": [
+    "iam:GetSAMLProvider"
    ],
    "dropped": []
   },
@@ -3258,6 +3482,12 @@
    ],
    "dropped": []
   },
+  "iam:list_account_aliases": {
+   "actions": [
+    "iam:ListAccountAliases"
+   ],
+   "dropped": []
+  },
   "iam:list_attached_group_policies": {
    "actions": [
     "iam:ListAttachedGroupPolicies"
@@ -3282,9 +3512,21 @@
    ],
    "dropped": []
   },
+  "iam:list_groups": {
+   "actions": [
+    "iam:ListGroups"
+   ],
+   "dropped": []
+  },
   "iam:list_instance_profile_tags": {
    "actions": [
     "iam:ListInstanceProfileTags"
+   ],
+   "dropped": []
+  },
+  "iam:list_instance_profiles": {
+   "actions": [
+    "iam:ListInstanceProfiles"
    ],
    "dropped": []
   },
@@ -3306,6 +3548,18 @@
    ],
    "dropped": []
   },
+  "iam:list_open_id_connect_providers": {
+   "actions": [
+    "iam:ListOpenIDConnectProviders"
+   ],
+   "dropped": []
+  },
+  "iam:list_policies": {
+   "actions": [
+    "iam:ListPolicies"
+   ],
+   "dropped": []
+  },
   "iam:list_policy_tags": {
    "actions": [
     "iam:ListPolicyTags"
@@ -3324,9 +3578,27 @@
    ],
    "dropped": []
   },
+  "iam:list_roles": {
+   "actions": [
+    "iam:ListRoles"
+   ],
+   "dropped": []
+  },
+  "iam:list_saml_providers": {
+   "actions": [
+    "iam:ListSAMLProviders"
+   ],
+   "dropped": []
+  },
   "iam:list_server_certificate_tags": {
    "actions": [
     "iam:ListServerCertificateTags"
+   ],
+   "dropped": []
+  },
+  "iam:list_server_certificates": {
+   "actions": [
+    "iam:ListServerCertificates"
    ],
    "dropped": []
   },
@@ -3357,6 +3629,18 @@
   "iam:list_user_tags": {
    "actions": [
     "iam:ListUserTags"
+   ],
+   "dropped": []
+  },
+  "iam:list_users": {
+   "actions": [
+    "iam:ListUsers"
+   ],
+   "dropped": []
+  },
+  "iam:list_virtual_mfa_devices": {
+   "actions": [
+    "iam:ListVirtualMFADevices"
    ],
    "dropped": []
   },
@@ -4240,6 +4524,12 @@
    ],
    "dropped": []
   },
+  "lexv2-models:list_bot_aliases": {
+   "actions": [
+    "lex:ListBotAliases"
+   ],
+   "dropped": []
+  },
   "lexv2-models:list_bot_versions": {
    "actions": [
     "lex:ListBotVersions"
@@ -4921,13 +5211,20 @@
   },
   "opensearchserverless:list_tags_for_resource": {
    "actions": [
-    "aoss:ListTagsForResource"
+    "aoss:ListTagsForResource",
+    "osm:ListTagsForResource"
    ],
    "dropped": []
   },
   "opensearchserverless:list_vpc_endpoints": {
    "actions": [
     "aoss:ListVpcEndpoints"
+   ],
+   "dropped": []
+  },
+  "organizations:describe_account": {
+   "actions": [
+    "organizations:DescribeAccount"
    ],
    "dropped": []
   },
@@ -5024,30 +5321,6 @@
   "outposts:list_sites": {
    "actions": [
     "outposts:ListSites"
-   ],
-   "dropped": []
-  },
-  "pinpoint-email:get_configuration_set": {
-   "actions": [
-    "ses:GetConfigurationSet"
-   ],
-   "dropped": []
-  },
-  "pinpoint-email:list_configuration_sets": {
-   "actions": [
-    "ses:ListConfigurationSets"
-   ],
-   "dropped": []
-  },
-  "pinpoint-email:list_email_identities": {
-   "actions": [
-    "ses:ListEmailIdentities"
-   ],
-   "dropped": []
-  },
-  "pinpoint-email:list_tags_for_resource": {
-   "actions": [
-    "ses:ListTagsForResource"
    ],
    "dropped": []
   },
@@ -5459,9 +5732,27 @@
    ],
    "dropped": []
   },
+  "redshift:describe_cluster_parameter_groups": {
+   "actions": [
+    "redshift:DescribeClusterParameterGroups"
+   ],
+   "dropped": []
+  },
   "redshift:describe_cluster_security_groups": {
    "actions": [
     "redshift:DescribeClusterSecurityGroups"
+   ],
+   "dropped": []
+  },
+  "redshift:describe_cluster_snapshots": {
+   "actions": [
+    "redshift:DescribeClusterSnapshots"
+   ],
+   "dropped": []
+  },
+  "redshift:describe_cluster_subnet_groups": {
+   "actions": [
+    "redshift:DescribeClusterSubnetGroups"
    ],
    "dropped": []
   },
@@ -5474,6 +5765,12 @@
   "redshift:describe_endpoint_access": {
    "actions": [
     "redshift:DescribeEndpointAccess"
+   ],
+   "dropped": []
+  },
+  "redshift:describe_event_subscriptions": {
+   "actions": [
+    "redshift:DescribeEventSubscriptions"
    ],
    "dropped": []
   },
@@ -5498,6 +5795,24 @@
   "redshift:describe_scheduled_actions": {
    "actions": [
     "redshift:DescribeScheduledActions"
+   ],
+   "dropped": []
+  },
+  "redshift:describe_snapshot_copy_grants": {
+   "actions": [
+    "redshift:DescribeSnapshotCopyGrants"
+   ],
+   "dropped": []
+  },
+  "redshift:describe_snapshot_schedules": {
+   "actions": [
+    "redshift:DescribeSnapshotSchedules"
+   ],
+   "dropped": []
+  },
+  "redshift:describe_usage_limits": {
+   "actions": [
+    "redshift:DescribeUsageLimits"
    ],
    "dropped": []
   },
@@ -5705,6 +6020,12 @@
    ],
    "dropped": []
   },
+  "route53profiles:list_profile_associations": {
+   "actions": [
+    "route53profiles:ListProfileAssociations"
+   ],
+   "dropped": []
+  },
   "route53profiles:list_profiles": {
    "actions": [
     "route53profiles:ListProfiles"
@@ -5863,6 +6184,12 @@
   "s3control:get_bucket_tagging": {
    "actions": [
     "s3:GetBucketTagging"
+   ],
+   "dropped": []
+  },
+  "s3control:get_public_access_block": {
+   "actions": [
+    "s3:GetBucketPublicAccessBlock"
    ],
    "dropped": []
   },
@@ -6386,15 +6713,39 @@
    ],
    "dropped": []
   },
+  "securityhub:describe_hub": {
+   "actions": [
+    "securityhub:DescribeHub"
+   ],
+   "dropped": []
+  },
   "securityhub:describe_security_hub_v2": {
    "actions": [
     "securityhub:DescribeSecurityHubV2"
    ],
    "dropped": []
   },
+  "securityhub:get_administrator_account": {
+   "actions": [
+    "securityhub:GetAdministratorAccount"
+   ],
+   "dropped": []
+  },
+  "securityhub:get_enabled_standards": {
+   "actions": [
+    "securityhub:GetEnabledStandards"
+   ],
+   "dropped": []
+  },
   "securityhub:get_finding_aggregator": {
    "actions": [
     "securityhub:GetFindingAggregator"
+   ],
+   "dropped": []
+  },
+  "securityhub:get_findings": {
+   "actions": [
+    "securityhub:GetFindings"
    ],
    "dropped": []
   },
@@ -6572,6 +6923,48 @@
    ],
    "dropped": []
   },
+  "sesv2:list_configuration_sets": {
+   "actions": [
+    "ses:ListConfigurationSets"
+   ],
+   "dropped": []
+  },
+  "sesv2:list_contact_lists": {
+   "actions": [
+    "ses:ListContactLists"
+   ],
+   "dropped": []
+  },
+  "sesv2:list_custom_verification_email_templates": {
+   "actions": [
+    "ses:ListCustomVerificationEmailTemplates"
+   ],
+   "dropped": []
+  },
+  "sesv2:list_dedicated_ip_pools": {
+   "actions": [
+    "ses:ListDedicatedIpPools"
+   ],
+   "dropped": []
+  },
+  "sesv2:list_email_identities": {
+   "actions": [
+    "ses:ListEmailIdentities"
+   ],
+   "dropped": []
+  },
+  "sesv2:list_email_templates": {
+   "actions": [
+    "ses:ListEmailTemplates"
+   ],
+   "dropped": []
+  },
+  "sesv2:list_multi_region_endpoints": {
+   "actions": [
+    "ses:ListMultiRegionEndpoints"
+   ],
+   "dropped": []
+  },
   "sesv2:list_tags_for_resource": {
    "actions": [
     "ses:ListTagsForResource"
@@ -6728,6 +7121,20 @@
    ],
    "dropped": []
   },
+  "sso-admin:describe_permission_set": {
+   "actions": [
+    "sso:DescribePermissionSet",
+    "sso:GetPermissionSet"
+   ],
+   "dropped": []
+  },
+  "sso-admin:list_account_assignments": {
+   "actions": [
+    "sso:ListAccountAssignments",
+    "sso:ListProfileAssociations"
+   ],
+   "dropped": []
+  },
   "sso-admin:list_application_assignments": {
    "actions": [
     "sso:ListApplicationAssignments",
@@ -6747,6 +7154,26 @@
   "sso-admin:list_instances": {
    "actions": [
     "sso:ListInstances"
+   ],
+   "dropped": []
+  },
+  "sso-admin:list_managed_policies_in_permission_set": {
+   "actions": [
+    "sso:ListManagedPoliciesInPermissionSet"
+   ],
+   "dropped": []
+  },
+  "sso-admin:list_permission_sets": {
+   "actions": [
+    "sso:ListPermissionSets"
+   ],
+   "dropped": []
+  },
+  "sso-admin:list_permission_sets_provisioned_to_account": {
+   "actions": [
+    "sso:GetProfile",
+    "sso:ListPermissionSetsProvisionedToAccount",
+    "sso:ListProfiles"
    ],
    "dropped": []
   },

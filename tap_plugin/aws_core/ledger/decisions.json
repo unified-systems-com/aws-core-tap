@@ -122,7 +122,7 @@
     },
     "AWS::Cognito::UserPoolUser": {
       "state": "excluded",
-      "reason": "A user of a user pool: an end-customer record identified by pool id and username, with no ARN. ListUsers is unbounded (a pool can hold millions of users) and every item is personal data (username, email, phone number and custom attributes), so it is not collected as infrastructure inventory. The pool itself is modelled by aws_cognito_user_pool."
+      "reason": "A user of a user pool: an end-customer record identified by pool id and username, with no ARN. ListUsers is unbounded (a pool can hold millions of users) and each item is the application's own end-user record, the content of the pool as a table's items are the content of a table, so it is not collected as infrastructure inventory. The pool itself is modelled by aws_cognito_user_pool."
     },
     "AWS::Cognito::UserPoolUserToGroupAttachment": {
       "state": "excluded",

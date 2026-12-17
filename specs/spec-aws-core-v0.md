@@ -33,7 +33,7 @@ v0 is intentionally scoped to the "meat and potatoes" AWS resources common to mo
 | req-aws-core-organizations | [Organizations Tree](#organizations-tree) | Implemented | Organization (as its own root), OU and SCP design vocabulary; the tree and SCP attachment edges |
 | req-aws-core-organizations-collect | [Organizations Tree Collection And Reconciliation](#organizations-tree-collection-and-reconciliation) | Implemented | A collector for the Organizations tree; two new parent -> child containment edges with completeness surfaces; `OrganizationalUnitFalsifier` / `AccountFalsifier` |
 | req-aws-core-identity-center | [IAM Identity Center](#iam-identity-center) | Implemented | Identity Center instance design vocabulary and its open edge to an external identity provider |
-| req-aws-core-iam-credentials | [IAM Credential Hygiene](#iam-credential-hygiene) | Proposed | Access keys, SSH public keys, signing certificates and service-specific credentials as nodes contained by their user, each with a surface per user and a falsifier; the root user from the credential report; the password policy on the account; the login profile on the user. `GenerateCredentialReport` only behind an operator option, a written exception to the read-only invariant (aws-core-tap#282) |
+| req-aws-core-iam-credentials | [IAM Credential Hygiene](#iam-credential-hygiene) | Implemented | Access keys, SSH public keys, signing certificates and service-specific credentials as nodes contained by their user, each with a surface per user and a falsifier; the root user from the credential report; the password policy on the account; the login profile on the user. `GenerateCredentialReport` only behind an operator option, a written exception to the read-only invariant (aws-core-tap#282) |
 | req-aws-core-iam-policy-documents | [IAM Policy Documents, Inline Policies And Group Membership](#iam-policy-documents-inline-policies-and-group-membership) | Proposed | A customer-managed policy's default-version document on the policy node; inline policies as nodes contained by their user, role or group, each with its document, a surface per principal and a falsifier; group membership as `MEMBER_OF_IAM_GROUP` from each user to its group, read with `GetGroup`. Documents stored as AWS returns them, never evaluated (aws-core-tap#358) |
 | req-aws-core-transit-gateway | [Transit Gateway](#transit-gateway) | Implemented | Transit gateway and attachment design vocabulary; attachment, VPC and peering edges |
 | req-aws-core-placement | [Resource Placement](#resource-placement) | Implemented | Account, VPC and subnet placement edges; a VPC contains its subnets |
@@ -977,13 +977,13 @@ workforce users from (for example Okta). Design vocabulary, as above.
 ----
 RID: `req-aws-core-iam-credentials`
 
-Status: `Proposed`
+Status: `Implemented`
 
 aws-core-tap#282 (omissions row U5), part 1. aws_core collected IAM users, roles, groups, policies and virtual
 MFA devices, but none of the credential facts that FedRAMP and CIS checks rest on: a user's access keys and their
 last use, SSH public keys, signing certificates, service-specific credentials, the console login profile, the
 account password policy, and the root user's credential use. George's rulings of 2026-11-23 (Q142, Q143) and
-2026-11-24 (Q150) settle the shape below. Built and tested against fake sources; the live trial waits on the seeder's permissions.
+2026-11-24 (Q150) settle the shape below. Built and tested against fake sources (aws-core-tap#282, closed 2026-12-17 on the maintainer's approval, Q192d). Follow-ups: the live trial, which waits on the seeder's permissions, and the review mop-up aws-core-tap#362.
 
 #### Implementation
 
@@ -1057,9 +1057,10 @@ answers `NoSuchEntity`, `null` when the read was denied or failed) and each sett
 (`false` on `NoSuchEntity`, `null` when not read), `login_profile_created_at` and `password_reset_required`. Never
 the password, which AWS does not return.
 
-**Configuration and personal data** (Q143e). Every new entry stores its configuration (metadata only), and declares
-the user name wherever it appears (`UserName`, the reader's `_user_name` and `_user_arn`, the hydrate slots, the
-service user name) as `personal_data`, as the existing IAM user entry does.
+**Configuration and names** (Q143e, Q192c). Every new entry stores its configuration (metadata only). The user name
+wherever it appears (`UserName`, the reader's `_user_name` and `_user_arn`, the hydrate slots, the service user name)
+is an identifier, stored as AWS returns it and not declared as `personal_data`: IAM names are essential data on the
+grid, and only secret material is withheld (ruling Q192c, 2026-12-17).
 
 **Dimensions** (ruling Q146, 2026-11-23). Each of the four types declares, in its `DEFAULT_DIMENSIONS`, aws_core's
 cloud default (`tap.computing.cloud: aws`) and computing_core's standard credential dimension,
@@ -1081,17 +1082,17 @@ rotation times are other times and stay typed fields.
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-core-iam-credentials-1 | Four Credential Types | Proposed | Access keys, SSH public keys, signing certificates and service-specific credentials are four node types, each keyed by `(partition, account_id, <credential id>)`, each carrying its holding user, status and creation time, collected for every user the account lists. | `tests/test_iam_credentials.py::TestReaders`. |
-| req-aws-core-iam-credentials-2 | No Secret, No SSH Key Body | Proposed | No secret, password or SSH key body reaches an item, the batch, a field or the stored configuration; an SSH key body planted in `GetSSHPublicKey`'s answer is absent from the node. The signing certificate's public body is kept (`-11`). | `tests/test_iam_credentials.py::TestWalk::test_an_ssh_key_body_never_leaves_the_walk_and_its_fingerprint_does`. Rulings Q142a, Q150a. |
-| req-aws-core-iam-credentials-3 | Contained Per User, Surface Per Listing | Proposed | The user contains each credential through that type's `HOLDS_*` edge; every observed user records one surface per edge type; a user with none is complete-empty; a denied, failed or short listing is incomplete and contributes no items; a reader that did not finish leaves its surfaces not admitted. A run that selected some of the four types lists and hydrates only those. | `tests/test_iam_credentials.py::TestContainment`, `::TestWalk`, `::TestSelectedKinds`, `tests/test_boto3_collector_selection_run.py::TestIncludeOneCredentialType`. |
-| req-aws-core-iam-credentials-4 | A Falsifier Per Type | Proposed | Each type's falsifier answers present, dropped and forbidden from the user's listing, refuses before any call when the row's user name, ARN or account disagree, treats a deleted user as undetermined, and reaches the GovCloud endpoint for a GovCloud ARN. | `tests/test_iam_credentials.py::TestFalsifiers`. |
-| req-aws-core-iam-credentials-5 | Credential Report Read, Generated Only When Asked | Proposed | With the option absent or false the run never calls `GenerateCredentialReport`; with it true the run calls it before reading. "No report", "expired" and "in progress" are states, distinct from "not read". | `tests/test_iam_credentials.py::TestCredentialReport`. Ruling Q143a. |
-| req-aws-core-iam-credentials-6 | Password Policy On The Account | Proposed | The account carries the password policy's settings; "no policy" (`NoSuchEntity`) is `password_policy_present: false`, and a denied or failed read leaves it `null`. | `tests/test_iam_credentials.py::TestAccountPosture`, `tests/test_boto3_collector_customfns.py`. Ruling Q143c. |
-| req-aws-core-iam-credentials-7 | Login Profile On The User | Proposed | The user carries whether a login profile exists, when it was created and whether a reset is required; `NoSuchEntity` is "no console password", a denied read is `null`. | `tests/test_iam_credentials.py::TestLoginProfile`. Ruling Q143d. |
-| req-aws-core-iam-credentials-8 | Root User From The Report | Proposed | The report's root row becomes one `aws_iam_root_user` node keyed on the ARN the report states, its flags and times taken from the row; no report yields no root node; an unreadable report fails the entry. | `tests/test_iam_credentials.py::TestCredentialReport`. Ruling Q143b. |
-| req-aws-core-iam-credentials-10 | SSH Key Fingerprint | Proposed | Each SSH public key carries the `fingerprint` `GetSSHPublicKey` (`Encoding="SSH"`) states; a denied or failed call leaves it `null` and the key is still a node of a complete listing. `iam:GetSSHPublicKey` is in the read policy. | `tests/test_iam_credentials.py::TestWalk`, `::TestPolicy`. Ruling Q150a. |
-| req-aws-core-iam-credentials-11 | Signing Certificate Kept, Ends At Its notAfter | Proposed | The certificate body is stored in `configuration`; the type's event time ends at the certificate's notAfter, read by `times.certificate_not_after`, which returns a zoned datetime or None and never raises. | `tests/test_iam_credentials.py::TestWalk::test_a_signing_certificates_public_body_is_kept_in_configuration`, `tests/test_times.py`, `tests/test_event_time.py::test_a_signing_certificate_holds_from_its_upload_until_its_not_after`. Ruling Q150b. |
-| req-aws-core-iam-credentials-9 | Credential Dimension | Proposed | The four credential types carry `tap.computing.credential` (`access_key`, `ssh_key`, `certificate`, `password`) beside the cloud default; the root user, the user and the account do not. | `tests/test_iam_credentials.py::TestReaders::test_each_credential_type_carries_its_kind_on_the_credential_dimension`, `tests/test_credential_dimension.py`, `tests/test_dimension_seed.py`. Ruling Q146; computing_core seeds the dimension from 0.10.11 (`req-aws-core-credential-dimension`). |
+| req-aws-core-iam-credentials-1 | Four Credential Types | Implemented | Access keys, SSH public keys, signing certificates and service-specific credentials are four node types, each keyed by `(partition, account_id, <credential id>)`, each carrying its holding user, status and creation time, collected for every user the account lists. | `tests/test_iam_credentials.py::TestReaders`. |
+| req-aws-core-iam-credentials-2 | No Secret, No SSH Key Body | Implemented | No secret, password or SSH key body reaches an item, the batch, a field or the stored configuration; an SSH key body planted in `GetSSHPublicKey`'s answer is absent from the node. The signing certificate's public body is kept (`-11`). | `tests/test_iam_credentials.py::TestWalk::test_an_ssh_key_body_never_leaves_the_walk_and_its_fingerprint_does`. Rulings Q142a, Q150a. |
+| req-aws-core-iam-credentials-3 | Contained Per User, Surface Per Listing | Implemented | The user contains each credential through that type's `HOLDS_*` edge; every observed user records one surface per edge type; a user with none is complete-empty; a denied, failed or short listing is incomplete and contributes no items; a reader that did not finish leaves its surfaces not admitted. A run that selected some of the four types lists and hydrates only those. | `tests/test_iam_credentials.py::TestContainment`, `::TestWalk`, `::TestSelectedKinds`, `tests/test_boto3_collector_selection_run.py::TestIncludeOneCredentialType`. |
+| req-aws-core-iam-credentials-4 | A Falsifier Per Type | Implemented | Each type's falsifier answers present, dropped and forbidden from the user's listing, refuses before any call when the row's user name, ARN or account disagree, treats a deleted user as undetermined, and reaches the GovCloud endpoint for a GovCloud ARN. | `tests/test_iam_credentials.py::TestFalsifiers`. |
+| req-aws-core-iam-credentials-5 | Credential Report Read, Generated Only When Asked | Implemented | With the option absent or false the run never calls `GenerateCredentialReport`; with it true the run calls it before reading. "No report", "expired" and "in progress" are states, distinct from "not read". | `tests/test_iam_credentials.py::TestCredentialReport`. Ruling Q143a. |
+| req-aws-core-iam-credentials-6 | Password Policy On The Account | Implemented | The account carries the password policy's settings; "no policy" (`NoSuchEntity`) is `password_policy_present: false`, and a denied or failed read leaves it `null`. | `tests/test_iam_credentials.py::TestAccountPosture`, `tests/test_boto3_collector_customfns.py`. Ruling Q143c. |
+| req-aws-core-iam-credentials-7 | Login Profile On The User | Implemented | The user carries whether a login profile exists, when it was created and whether a reset is required; `NoSuchEntity` is "no console password", a denied read is `null`. | `tests/test_iam_credentials.py::TestLoginProfile`. Ruling Q143d. |
+| req-aws-core-iam-credentials-8 | Root User From The Report | Implemented | The report's root row becomes one `aws_iam_root_user` node keyed on the ARN the report states, its flags and times taken from the row; no report yields no root node; an unreadable report fails the entry. | `tests/test_iam_credentials.py::TestCredentialReport`. Ruling Q143b. |
+| req-aws-core-iam-credentials-10 | SSH Key Fingerprint | Implemented | Each SSH public key carries the `fingerprint` `GetSSHPublicKey` (`Encoding="SSH"`) states; a denied or failed call leaves it `null` and the key is still a node of a complete listing. `iam:GetSSHPublicKey` is in the read policy. | `tests/test_iam_credentials.py::TestWalk`, `::TestPolicy`. Ruling Q150a. |
+| req-aws-core-iam-credentials-11 | Signing Certificate Kept, Ends At Its notAfter | Implemented | The certificate body is stored in `configuration`; the type's event time ends at the certificate's notAfter, read by `times.certificate_not_after`, which returns a zoned datetime or None and never raises. | `tests/test_iam_credentials.py::TestWalk::test_a_signing_certificates_public_body_is_kept_in_configuration`, `tests/test_times.py`, `tests/test_event_time.py::test_a_signing_certificate_holds_from_its_upload_until_its_not_after`. Ruling Q150b. |
+| req-aws-core-iam-credentials-9 | Credential Dimension | Implemented | The four credential types carry `tap.computing.credential` (`access_key`, `ssh_key`, `certificate`, `password`) beside the cloud default; the root user, the user and the account do not. | `tests/test_iam_credentials.py::TestReaders::test_each_credential_type_carries_its_kind_on_the_credential_dimension`, `tests/test_credential_dimension.py`, `tests/test_dimension_seed.py`. Ruling Q146; computing_core seeds the dimension from 0.10.11 (`req-aws-core-credential-dimension`). |
 
 ### IAM Policy Documents, Inline Policies And Group Membership
 ----
@@ -1186,7 +1187,7 @@ what is the consumer's job (aws-core-tap#358, "Not asking for"). Splitting docum
 Whether it is worth building is an open question below.
 
 **Sensitivity.** Each document is declared `access_policy`. Principal names and ARNs, and the member ARNs on a group,
-are declared `personal_data`, as the existing IAM user entry does.
+are identifiers, stored as AWS returns them and not declared (ruling Q192c, 2026-12-17).
 
 #### Acceptance Criteria
 

@@ -43,7 +43,7 @@ key, never read and never ignored (`req-aws-core-secret-moved-settings`).
 | req-aws-core-secret-member-fanout | [Member Fan-Out Settings](#member-fan-out-settings) | Proposed | The run configuration's `member_fanout` (role name, exclude list, cap, account concurrency, session duration) and the envelope's `member_external_id`; consumed by `req-aws-collector-fanout` |
 | req-aws-core-secret-selection | [Collection Selection Settings](#collection-selection-settings) | Proposed | `include_types`, `exclude_types` and `accounts_allowed`: which types and which accounts a run collects; run-configuration settings since the collector became configurable (`req-aws-collector-run-configuration`); consumed by `req-aws-collector-selection` |
 | req-aws-core-secret-findings-settings | [Findings Settings](#findings-settings) | Proposed | Run-configuration settings (`req-aws-collector-run-configuration`) that trim what the findings readers collect, each declared every time: `inspector_compliance_findings` (project Inspector rows into compliance_core), `ssm_compliance_findings` (project the SSM patch state into compliance_core, its own switch), `inspector_finding_types` (down-select Inspector's finding types), `findings_max_per_region` and `findings_read_budget_seconds` (limit the findings reads); consumed by `req-aws-landing-zone-inspector`, `req-aws-landing-zone-findings-3` and `req-aws-core-ssm-compliance` |
-| req-aws-core-secret-credential-report | [Credential Report Setting](#credential-report-setting) | Proposed | `generate_credential_report`, a run-configuration setting declared every time (`req-aws-collector-run-configuration`): when true the run calls `iam:GenerateCredentialReport` before reading the report, the one state-changing call aws_core makes; consumed by `req-aws-core-iam-credentials` |
+| req-aws-core-secret-credential-report | [Credential Report Setting](#credential-report-setting) | Implemented | `generate_credential_report`, a run-configuration setting declared every time (`req-aws-collector-run-configuration`): when true the run calls `iam:GenerateCredentialReport` before reading the report, the one state-changing call aws_core makes; consumed by `req-aws-core-iam-credentials` |
 
 ## AWS Static Access Key Kind
 ----
@@ -396,7 +396,7 @@ They are scope, not secret material. An envelope that still carries one is refus
 ----
 RID: `req-aws-core-secret-credential-report`
 
-Status: `Proposed`
+Status: `Implemented`
 
 Ruled by the maintainer on 2026-11-23 (aws-core-tap#282, Q143a). The credential report is the only source of the
 root user's password and key use (`spec-aws-core-v0.md`, `req-aws-core-iam-credentials`). Reading an existing report
@@ -423,8 +423,8 @@ explicit `true` lets the run call `GenerateCredentialReport`. A run with it on s
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
-| req-aws-core-secret-credential-report-1 | Off When False | Proposed | A run whose setting is `false` never calls `GenerateCredentialReport`. | `tests/test_iam_credentials.py::TestCredentialReport`. |
-| req-aws-core-secret-credential-report-2 | A Required Setting | Proposed | The run configuration requires the setting; a missing or non-boolean value is refused at validation, and an envelope carrying it is refused by name. | `tests/test_iam_credentials.py::TestOption`. |
+| req-aws-core-secret-credential-report-1 | Off When False | Implemented | A run whose setting is `false` never calls `GenerateCredentialReport`. | `tests/test_iam_credentials.py::TestCredentialReport`. |
+| req-aws-core-secret-credential-report-2 | A Required Setting | Implemented | The run configuration requires the setting; a missing or non-boolean value is refused at validation, and an envelope carrying it is refused by name. | `tests/test_iam_credentials.py::TestOption`. |
 
 ## Collection Selection Settings
 ----

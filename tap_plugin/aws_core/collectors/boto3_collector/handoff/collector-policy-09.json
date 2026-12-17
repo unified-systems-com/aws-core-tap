@@ -2,6 +2,40 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "ReadSso",
+      "Effect": "Allow",
+      "Action": [
+        "sso:DescribePermissionSet",
+        "sso:GetApplicationInstance",
+        "sso:GetPermissionSet",
+        "sso:GetProfile",
+        "sso:ListAccountAssignments",
+        "sso:ListApplicationAssignments",
+        "sso:ListApplicationInstances",
+        "sso:ListApplicationProviders",
+        "sso:ListApplications",
+        "sso:ListInstances",
+        "sso:ListManagedPoliciesInPermissionSet",
+        "sso:ListPermissionSets",
+        "sso:ListPermissionSetsProvisionedToAccount",
+        "sso:ListProfileAssociations",
+        "sso:ListProfiles",
+        "sso:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadSsoDirectory",
+      "Effect": "Allow",
+      "Action": [
+        "sso-directory:ListGroups",
+        "sso-directory:ListUsers",
+        "sso-directory:SearchGroups",
+        "sso-directory:SearchUsers"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "ReadStates",
       "Effect": "Allow",
       "Action": [

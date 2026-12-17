@@ -45,7 +45,7 @@ from .envelope import jsonable, without_response_metadata
 from .hydrate import hydrate_item
 from .listing import ListingWalk, error_code
 from .manifest import manifest_entries
-from .source import iter_listing
+from .source import SourceError, iter_listing
 
 USER_TYPE = "aws_core__aws_iam_user"
 ACCESS_KEY_TYPE = "aws_core__aws_iam_access_key"
@@ -221,12 +221,20 @@ def walk_credentials(client: Any, kinds: Iterable[str] | None = None) -> Credent
 
     A listing that fails or stops short keeps its walk (so the user's surface says why it is not an answer) and
     contributes no items: a partial listing would make the credentials it missed look absent. ``ListUsers`` failing
-    raises, as every other source does; a user it returned with no name or ARN has no listing (it is not a parent
-    the run can name).
+    raises, as every other source does, and so does a ``ListUsers`` whose final page still says there is more: the
+    users it did not return would have no surface and no items, a gap nothing else would show, so the entry fails
+    and the run reports it as not read (aws-core-tap#362). A user it returned with no name or ARN has no listing (it
+    is not a parent the run can name).
     """
     walk = CredentialWalk()
     wanted = [kind for kind in KINDS.values() if kinds is None or kind.entity_type in kinds]
-    walk.users = list(iter_listing(client, "list_users", "Users[]", ListingWalk()))
+    users_walk = ListingWalk()
+    walk.users = list(iter_listing(client, "list_users", "Users[]", users_walk))
+    if users_walk.complete is not True:
+        raise SourceError(
+            "list_users did not reach the end of the account's users, so the credentials of the users it did not "
+            "return cannot be read; no credential is carried this run"
+        )
     last_used_ops = _hydrate_ops(ACCESS_KEY_TYPE)
     public_key_ops = _hydrate_ops(SSH_PUBLIC_KEY_TYPE)
     for user in walk.users:
@@ -295,7 +303,7 @@ def shared_walk(session: Any, client: Any) -> CredentialWalk:
         kinds = None
     try:
         walk = walk_credentials(client, kinds)
-    except (BotoCoreError, ClientError) as exc:
+    except (BotoCoreError, ClientError, SourceError) as exc:
         if session is not None:
             _WALKS[session] = exc
         raise
