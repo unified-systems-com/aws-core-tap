@@ -424,6 +424,23 @@ class TestIdentityCenter:
         [user] = list(identity_center_users_described(None, client_for=self._clients(list_users={"Users": [profile]})))
         assert user == {**profile, "IdentityStoreId": "d-1", "_key": "d-1:u-1"}
 
+    @pytest.mark.spec("req-aws-collector-redaction-4")
+    def test_a_credential_in_a_profile_url_never_leaves_the_user_reader(self) -> None:
+        """The profile's URLs keep scheme, host and path; user info, query and fragment, where a credential or a
+        signature rides, are removed. The rest of the photo entry is kept."""
+        from tap_plugin.aws_core.collectors.boto3_collector.customfns import identity_center_users_described
+
+        profile = {
+            "UserId": "u-1",
+            "ProfileUrl": f"https://u:{_LEAK_CANARY}@people.example/alice?token={_LEAK_CANARY}#f",
+            "Website": f"https://alice.example/?k={_LEAK_CANARY}",
+            "Photos": [{"Value": f"https://cdn.example/p/alice.jpg?sig={_LEAK_CANARY}", "Type": "photo", "Primary": True}],
+        }
+        [user] = list(identity_center_users_described(None, client_for=self._clients(list_users={"Users": [profile]})))
+        assert _LEAK_CANARY not in str(user)
+        assert (user["ProfileUrl"], user["Website"]) == ("https://people.example/alice", "https://alice.example/")
+        assert user["Photos"] == [{"Value": "https://cdn.example/p/alice.jpg", "Type": "photo", "Primary": True}]
+
     def test_an_identity_store_that_cannot_be_listed_is_a_loud_gap(self) -> None:
         from tap_plugin.aws_core.collectors.boto3_collector.customfns import identity_center_users_described
 
@@ -544,12 +561,13 @@ class TestSns:
                     {"SubscriptionArn": self.ARN + ":4444", "TopicArn": self.ARN, "Protocol": "https", "Endpoint": f"https://hooks.example/services/T/B/{_LEAK_CANARY}?x=y"},
                     {"SubscriptionArn": self.ARN + ":5555", "TopicArn": self.ARN, "Protocol": "HTTP", "Endpoint": f"http://hooks.example:8080/{_LEAK_CANARY}"},
                     {"SubscriptionArn": self.ARN + ":6666", "TopicArn": self.ARN, "Protocol": "sqs", "Endpoint": queue},
+                    {"SubscriptionArn": self.ARN + ":7777", "TopicArn": self.ARN, "Endpoint": f"HTTPS://hooks.example/{_LEAK_CANARY}"},
                 ]
             }
         )
-        https, http, sqs = _run(sns_subscriptions_listed, "sns", client)
+        https, http, sqs, unlabelled = _run(sns_subscriptions_listed, "sns", client)
         assert https["Endpoint"] == "https://hooks.example" and http["Endpoint"] == "http://hooks.example:8080"
-        assert _LEAK_CANARY not in str([https, http])
+        assert _LEAK_CANARY not in str([https, http, unlabelled])  # a URL endpoint is stripped whatever the protocol
         assert sqs["Endpoint"] == queue
 
 

@@ -4532,7 +4532,7 @@
           {
             "path": "ProfileUrl",
             "category": "personal_data",
-            "reason": "The URL of the person's profile.",
+            "reason": "The URL of the person's profile. The reader removes its user info, query and fragment, where a credential can ride.",
             "evidence": "botocore_sensitive"
           },
           {
@@ -4568,13 +4568,13 @@
           {
             "path": "Photos",
             "category": "personal_data",
-            "reason": "URLs of the person's photos, with their type and display text.",
+            "reason": "URLs of the person's photos, with their type and display text. The reader removes each URL's user info, query and fragment, where a signature can ride.",
             "evidence": "botocore_sensitive"
           },
           {
             "path": "Website",
             "category": "personal_data",
-            "reason": "The person's website.",
+            "reason": "The person's website. The reader removes its user info, query and fragment, where a credential can ride.",
             "evidence": "botocore_sensitive"
           },
           {

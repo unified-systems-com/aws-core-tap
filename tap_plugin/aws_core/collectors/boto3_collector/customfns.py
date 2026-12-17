@@ -1775,8 +1775,10 @@ def identity_center_users_described(session: Any, *, client_for: Any) -> Iterato
 
     ``ListUsers`` returns the user's whole profile (names, emails, phone numbers, addresses, ...) and botocore
     marks every member of it sensitive. None of it is secret, so the user is kept as AWS returns it, with
-    ``IdentityStoreId`` and ``_key`` added (ruling Q192c, 2026-12-17). ``_key`` is ``identity_store_id:user_id``, the
-    form the group node uses. An identity store that cannot be listed is a gap (:func:`_undescribed`).
+    ``IdentityStoreId`` and ``_key`` added (ruling Q192c, 2026-12-17), except that each URL in it (``ProfileUrl``,
+    ``Website``, each photo's ``Value``) loses its user info, query and fragment (:func:`without_credentials`), where a
+    credential or a signature can ride. ``_key`` is ``identity_store_id:user_id``, the form the group node uses. An
+    identity store that cannot be listed is a gap (:func:`_undescribed`).
     """
     client = client_for("identitystore")
     failed: list[str] = []
@@ -1791,11 +1793,27 @@ def identity_center_users_described(session: Any, *, client_for: Any) -> Iterato
                 for user in page.get("Users", []):
                     user_id = user.get("UserId")
                     if user_id:
-                        yield {**user, "IdentityStoreId": store, "_key": f"{store}:{user_id}"}
+                        yield {**_identity_center_user_urls(user), "IdentityStoreId": store, "_key": f"{store}:{user_id}"}
         except BotoCoreError, ClientError:
             failed.append(str(store))
     if failed:
         raise _undescribed("identity stores", failed)
+
+
+def _identity_center_user_urls(user: dict[str, Any]) -> dict[str, Any]:
+    """``user`` with each URL member reduced by :func:`without_credentials`; everything else as AWS returned it."""
+    out = dict(user)
+    for member in ("ProfileUrl", "Website"):
+        if isinstance(out.get(member), str):
+            out[member] = without_credentials(out[member])
+    if isinstance(out.get("Photos"), list):
+        out["Photos"] = [
+            {**photo, "Value": without_credentials(photo["Value"])}
+            if isinstance(photo, dict) and isinstance(photo.get("Value"), str)
+            else photo
+            for photo in out["Photos"]
+        ]
+    return out
 
 
 def _identity_center_applications(client_for: Any) -> Iterator[dict[str, Any]]:
@@ -1949,9 +1967,11 @@ def sns_subscriptions_listed(session: Any, *, client_for: Any) -> Iterator[dict[
 
 
 def _sns_subscription(sub: dict[str, Any]) -> dict[str, Any]:
-    """One listed subscription with an HTTP(S) endpoint reduced to scheme and host; any other endpoint as is."""
+    """One listed subscription with an HTTP(S) endpoint reduced to scheme and host; any other endpoint as is. An
+    endpoint is HTTP(S) when its protocol says so or when it is itself an http(s) URL, whatever the protocol says."""
     endpoint = sub.get("Endpoint")
-    if isinstance(endpoint, str) and str(sub.get("Protocol") or "").lower() in {"http", "https"}:
+    is_url = isinstance(endpoint, str) and endpoint.strip().lower().startswith(("http://", "https://"))
+    if isinstance(endpoint, str) and (is_url or str(sub.get("Protocol") or "").lower() in {"http", "https"}):
         return {**sub, "Endpoint": origin_only(endpoint)}
     return sub
 
