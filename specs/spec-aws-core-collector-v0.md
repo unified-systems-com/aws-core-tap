@@ -259,7 +259,8 @@ key`, `API key`, `token`) unless the key is a reference, flag, date or URL (`Sec
 What was removed is listed under `_redacted`, so a reader can tell a withheld value from an absent one. Categories other
 than `credential` (customer content, free text, access policies, personal data) are never redacted, and no reader withholds
 them for privacy either: a `custom_fn` removes only secret material, such as the user info and query string of a
-URL (George, ruling Q192c, 2026-12-17: "it's not our place to be PII cops on this module ... only draw the line at
+URL, or everything after the host of a webhook URL (an SNS HTTP(S) subscription endpoint), whose path and query carry
+its token (George, ruling Q192c, 2026-12-17: "it's not our place to be PII cops on this module ... only draw the line at
 secrets"). `personal_data` is tracking only: it marks data about a natural person that is not an AWS identifier (an
 email address, a phone number, a postal address, a display name), so a reader of the manifest can find it. A name, id
 or ARN of an IAM user, role, group or other principal, a service user name, a database user name or a session name is

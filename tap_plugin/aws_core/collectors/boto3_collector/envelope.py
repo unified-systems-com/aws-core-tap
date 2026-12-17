@@ -166,3 +166,14 @@ def without_credentials(url: str) -> str:
     if parts.port:
         host = f"{host}:{parts.port}"
     return urlunsplit((parts.scheme, host, parts.path, "", ""))
+
+
+def origin_only(url: str) -> str:
+    """``url`` as scheme and host only, for a URL whose path is itself a secret: a webhook's path and query carry
+    the token that lets anyone post to it, so only the origin it names is kept. User info, path, query and
+    fragment are all dropped."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.port:
+        host = f"{host}:{parts.port}"
+    return urlunsplit((parts.scheme, host, "", "", ""))

@@ -4491,7 +4491,7 @@
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
         "status": "reviewed_may_contain",
-        "basis": "Read botocore identitystore ListUsers output shape and custom_fn identity_center_users_described, 2026-10-29. botocore marks 35 members of a user sensitive (every profile attribute). None is secret material, so the reader keeps the user as AWS returns it (ruling Q192c, 2026-12-17). UserName, UserId and ExternalIds are identifiers and not declared.",
+        "basis": "Read botocore identitystore ListUsers output shape and custom_fn identity_center_users_described, 2026-10-29. botocore marks 35 members of a user sensitive (every profile attribute). None is secret material, so the reader keeps the user as AWS returns it (ruling Q192c, 2026-12-17). Every member that is data about the person is declared personal_data for tracking, never redacted (re-read against botocore 1.44.15, 2026-12-17, which also adds the unmarked Extensions map). UserName, UserId, UserArn, ExternalIds, CreatedBy and UpdatedBy are identifiers and not declared.",
         "locations": [
           {
             "path": "DisplayName",
@@ -4528,6 +4528,72 @@
             "category": "personal_data",
             "reason": "The person's postal addresses.",
             "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "ProfileUrl",
+            "category": "personal_data",
+            "reason": "The URL of the person's profile.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "UserType",
+            "category": "personal_data",
+            "reason": "The kind of user the person is in the organisation (employee, contractor, ...).",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Title",
+            "category": "personal_data",
+            "reason": "The person's job title.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "PreferredLanguage",
+            "category": "personal_data",
+            "reason": "The person's preferred language.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Locale",
+            "category": "personal_data",
+            "reason": "The person's locale (country and language).",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Timezone",
+            "category": "personal_data",
+            "reason": "The person's time zone.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Photos",
+            "category": "personal_data",
+            "reason": "URLs of the person's photos, with their type and display text.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Website",
+            "category": "personal_data",
+            "reason": "The person's website.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Birthdate",
+            "category": "personal_data",
+            "reason": "The person's date of birth.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Roles",
+            "category": "personal_data",
+            "reason": "The person's roles in the organisation, with their type.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Extensions",
+            "category": "personal_data",
+            "reason": "Extension attributes about the person (the enterprise extension carries such data as department, cost centre and manager).",
+            "evidence": "reviewer_judgement"
           }
         ]
       },
@@ -4809,12 +4875,12 @@
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
         "status": "reviewed_may_contain",
-        "basis": "Read botocore sns ListSubscriptions output shape and custom_fn sns_subscriptions_listed, 2026-10-29. botocore flags no member sensitive. Endpoint is kept (ruling Q192c, 2026-12-17), except that an HTTP(S) URL is reduced by the reader to scheme, host and path, since its user info or query string can carry a credential.",
+        "basis": "Read botocore sns ListSubscriptions output shape and custom_fn sns_subscriptions_listed, 2026-10-29. botocore flags no member sensitive. Endpoint is kept (ruling Q192c, 2026-12-17), except that an HTTP(S) URL is reduced by the reader to scheme and host: a webhook URL's path and query are secret material (a chat webhook carries its token in the path), and its user info and fragment can carry a credential too, so none of them reaches the item.",
         "locations": [
           {
             "path": "Endpoint",
             "category": "personal_data",
-            "reason": "The delivery endpoint: an email address or phone number, or an ARN or HTTP(S) URL. A URL is reduced by the reader to scheme, host and path before the item is built.",
+            "reason": "The delivery endpoint: an email address or phone number (data about a person, tracked), or an ARN or HTTP(S) URL. A URL is reduced by the reader to scheme and host before the item is built, since its path and query are a webhook's secret.",
             "evidence": "reviewer_judgement"
           }
         ]

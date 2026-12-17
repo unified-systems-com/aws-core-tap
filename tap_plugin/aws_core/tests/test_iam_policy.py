@@ -168,11 +168,10 @@ def test_every_iam_read_the_customfns_readers_make_is_granted() -> None:
     readers = _iam_reader_functions()
     assert len(readers) >= 10, readers
     for name in readers:
-        try:
-            for _ in getattr(customfns, name)(None, client_for=client_for):
-                pass
-        except Exception:  # noqa: BLE001 - a reader may refuse the synthetic answer; the calls it made still count
-            continue
+        # No exception is caught: every reader completes against the synthetic answers, so a reader that starts
+        # raising fails here rather than hiding the calls it no longer makes.
+        for _ in getattr(customfns, name)(None, client_for=client_for):
+            pass
     iam_calls = {op for service, op in calls if service == "iam"}
     # Not vacuous: the listings #360 named are among the calls made.
     assert {"ListRoles", "ListPolicies", "ListOpenIDConnectProviders", "GetSAMLProvider", "ListVirtualMFADevices"} <= iam_calls
@@ -191,24 +190,52 @@ def test_the_iam_client_helpers_name_their_service() -> None:
     assert ("cognito-idp", "ListUsers") not in inventory  # the user pool's users are not collected
 
 
-def test_every_declared_operation_is_granted() -> None:
-    """Every ``(service, operation)`` a reader module declares in ``PAGINATED_OPERATIONS`` / ``SINGLE_OPERATIONS`` is
-    in the inventory: the landing-zone and findings readers go through a shared page loop the per-function scan
-    cannot see (aws-core-tap#360)."""
-    import importlib
-    import pkgutil
+def _declaring_modules() -> set[str]:
+    """The reader modules whose source assigns ``PAGINATED_OPERATIONS`` or ``SINGLE_OPERATIONS`` at top level, read
+    from the files so no module is imported by a computed name."""
+    from pathlib import Path
 
     from tap_plugin.aws_core.collectors import boto3_collector
 
+    names = {"PAGINATED_OPERATIONS", "SINGLE_OPERATIONS"}
+    found = set()
+    for path in Path(boto3_collector.__file__).parent.glob("*.py"):
+        for node in ast.parse(path.read_text()).body:
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            else:
+                continue
+            if any(isinstance(t, ast.Name) and t.id in names for t in targets):
+                found.add(path.stem)
+    return found
+
+
+def test_every_declared_operation_is_granted() -> None:
+    """Every ``(service, operation)`` a reader module declares in ``PAGINATED_OPERATIONS`` / ``SINGLE_OPERATIONS`` is
+    in the inventory: the landing-zone and findings readers go through a shared page loop the per-function scan
+    cannot see (aws-core-tap#360). The modules are imported statically; a new declaring module fails the first
+    assertion until it is added here."""
+    from tap_plugin.aws_core.collectors.boto3_collector import (
+        findings,
+        iam_credentials,
+        iam_inline_policies,
+        inspector,
+        landing_zone,
+        organizations,
+    )
+
+    modules = (findings, iam_credentials, iam_inline_policies, inspector, landing_zone, organizations)
+    assert {m.__name__.rsplit(".", 1)[1] for m in modules} == _declaring_modules()
     granted = iam.inventory() | iam.gated_inventory()
     skip = set(iam.overrides()["no_permission_needed"])
     missing = []
-    for module_info in pkgutil.iter_modules(boto3_collector.__path__):
-        module = importlib.import_module(f"{boto3_collector.__name__}.{module_info.name}")
+    for module in modules:
         for attr in ("PAGINATED_OPERATIONS", "SINGLE_OPERATIONS"):
             for element in getattr(module, attr, ()) or ():
                 service, method = ("organizations", element) if isinstance(element, str) else element
                 operation = iam.operations_of(service)[method]
                 if (service, operation) not in granted and f"{service}:{operation}" not in skip:
-                    missing.append((module_info.name, service, operation))
+                    missing.append((module.__name__, service, operation))
     assert not missing, missing

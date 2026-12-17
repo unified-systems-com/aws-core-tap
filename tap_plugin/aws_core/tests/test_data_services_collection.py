@@ -15,6 +15,9 @@ from tap_plugin.aws_core.collectors.boto3_collector.customfns import (
     network_firewalls_described,
 )
 
+#: A marker planted where a webhook carries its secret; it must appear in no item.
+_LEAK_CANARY = "LEAK_CANARY"
+
 
 def _denied(op: str) -> ClientError:
     return ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, op)
@@ -526,7 +529,28 @@ class TestSns:
         email, sms, https = _run(sns_subscriptions_listed, "sns", client)
         assert (email["Endpoint"], email["Protocol"]) == ("alice@example.com", "email")
         assert sms["Endpoint"] == "+15550100"
-        assert https["Endpoint"] == "https://hook.example/in" and "LEAK_CANARY" not in str(https)
+        assert https["Endpoint"] == "https://hook.example" and "LEAK_CANARY" not in str(https)
+
+    @pytest.mark.spec("req-aws-collector-redaction-4")
+    def test_a_webhook_token_in_the_path_never_leaves_the_reader(self) -> None:
+        """A webhook URL carries its token in the path (and sometimes the query): only scheme and host are kept.
+        Non-HTTP endpoints (an SQS or Lambda ARN) are kept as AWS returns them."""
+        from tap_plugin.aws_core.collectors.boto3_collector.customfns import sns_subscriptions_listed
+
+        queue = "arn:aws:sqs:us-east-1:1:q"
+        client = _Client(
+            list_subscriptions={
+                "Subscriptions": [
+                    {"SubscriptionArn": self.ARN + ":4444", "TopicArn": self.ARN, "Protocol": "https", "Endpoint": f"https://hooks.example/services/T/B/{_LEAK_CANARY}?x=y"},
+                    {"SubscriptionArn": self.ARN + ":5555", "TopicArn": self.ARN, "Protocol": "HTTP", "Endpoint": f"http://hooks.example:8080/{_LEAK_CANARY}"},
+                    {"SubscriptionArn": self.ARN + ":6666", "TopicArn": self.ARN, "Protocol": "sqs", "Endpoint": queue},
+                ]
+            }
+        )
+        https, http, sqs = _run(sns_subscriptions_listed, "sns", client)
+        assert https["Endpoint"] == "https://hooks.example" and http["Endpoint"] == "http://hooks.example:8080"
+        assert _LEAK_CANARY not in str([https, http])
+        assert sqs["Endpoint"] == queue
 
 
 class TestEventBridge:

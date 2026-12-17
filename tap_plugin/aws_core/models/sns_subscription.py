@@ -9,7 +9,7 @@ from tap_grid.models import BaseModel
 
 
 class SnsSubscription(BaseModel):
-    """An Amazon SNS subscription: one endpoint that receives a topic's messages. The endpoint (an email address, a phone number, an ARN or a URL) is kept in configuration as AWS returns it, except that an HTTP(S) URL is reduced to scheme, host and path, where a credential could ride."""
+    """An Amazon SNS subscription: one endpoint that receives a topic's messages. The endpoint (an email address, a phone number, an ARN or a URL) is kept in configuration as AWS returns it, except that an HTTP(S) URL is reduced to scheme and host: a webhook URL's path and query are its secret."""
 
     ENTITY_TYPE: ClassVar[str] = "aws_core__aws_sns_subscription"
     ENTITY_NAME: ClassVar[str] = "SNS Subscription"

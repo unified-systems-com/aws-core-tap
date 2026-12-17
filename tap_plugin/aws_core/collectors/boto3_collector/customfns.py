@@ -35,7 +35,7 @@ from .elb_topology import shared_walk as shared_listener_walk
 from . import ssm_baselines, ssm_patch
 from .route53_records import bare_zone_id, record_set_key
 from .route53_records import shared_walk as shared_records_walk
-from .envelope import jsonable, without_credentials, without_response_metadata
+from .envelope import jsonable, origin_only, without_credentials, without_response_metadata
 from .hydrate import hydrate_item
 from . import iam_credentials, iam_inline_policies
 from .iam_trust import account_of_arn, account_of_iam_arn, summarize_resource_policy, summarize_trust_policy
@@ -1937,8 +1937,9 @@ def sns_subscriptions_listed(session: Any, *, client_for: Any) -> Iterator[dict[
     """Enumerate SNS subscriptions (regional). A subscription still awaiting confirmation (or deleted) is
     reported with the literal ``PendingConfirmation``/``Deleted`` in place of its ARN, which is not an
     identity, so it is not collected. The endpoint is kept as AWS returns it (an email address, a phone number, an
-    ARN), except an HTTP(S) URL, which is reduced to scheme, host and path (:func:`without_credentials`): a
-    token in its query string or user info never leaves the reader (ruling Q192c, 2026-12-17)."""
+    ARN), except an HTTP(S) URL, which is reduced to scheme and host (:func:`origin_only`): a webhook URL's
+    path and query are where its secret rides (a chat webhook's ``/services/<team>/<bot>/<token>``), so neither,
+    nor its user info or fragment, ever leaves the reader (ruling Q192c, 2026-12-17: only secrets are withheld)."""
     client = client_for("sns")
     for page in _pages(client, "list_subscriptions"):
         for sub in page.get("Subscriptions", []):
@@ -1948,10 +1949,10 @@ def sns_subscriptions_listed(session: Any, *, client_for: Any) -> Iterator[dict[
 
 
 def _sns_subscription(sub: dict[str, Any]) -> dict[str, Any]:
-    """One listed subscription with an HTTP(S) endpoint reduced to scheme, host and path; any other endpoint as is."""
+    """One listed subscription with an HTTP(S) endpoint reduced to scheme and host; any other endpoint as is."""
     endpoint = sub.get("Endpoint")
     if isinstance(endpoint, str) and str(sub.get("Protocol") or "").lower() in {"http", "https"}:
-        return {**sub, "Endpoint": without_credentials(endpoint)}
+        return {**sub, "Endpoint": origin_only(endpoint)}
     return sub
 
 
