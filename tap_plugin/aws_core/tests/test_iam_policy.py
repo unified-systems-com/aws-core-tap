@@ -77,6 +77,15 @@ def test_cloudwatch_is_granted_under_its_iam_namespace() -> None:
     assert "cloudwatch:DescribeInsightRules" in allowed
 
 
+def test_the_account_public_access_block_read_is_granted_its_account_action() -> None:
+    """S3 Control's ``GetPublicAccessBlock`` reads the account-level block and needs ``s3:GetAccountPublicAccessBlock``;
+    the bucket-level action S3's same-named operation needs does not authorise it (PR 366 review)."""
+    assert ("s3control", "GetPublicAccessBlock") in iam.inventory()
+    assert iam.iam_actions("s3control", "GetPublicAccessBlock", iam.overrides(), iam.catalog()) == ["s3:GetAccountPublicAccessBlock"]
+    allowed = {a for t in _handoff_files().values() for s in json.loads(t)["Statement"] if s["Effect"] == "Allow" for a in s["Action"]}
+    assert "s3:GetAccountPublicAccessBlock" in allowed
+
+
 # --- the reads the Python makes, as if no managed policy covered them (aws-core-tap#360) ------------------------------
 
 _CONTINUATION = {"Marker", "NextMarker", "NextToken", "nextToken", "ContinuationToken", "NextContinuationToken"}

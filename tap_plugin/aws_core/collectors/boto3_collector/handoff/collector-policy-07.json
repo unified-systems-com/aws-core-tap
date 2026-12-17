@@ -228,6 +228,7 @@
       "Effect": "Allow",
       "Action": [
         "s3:GetAccessPointPolicyStatus",
+        "s3:GetAccountPublicAccessBlock",
         "s3:GetBucketLocation",
         "s3:GetBucketPolicy",
         "s3:GetBucketPolicyStatus",
