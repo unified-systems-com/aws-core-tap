@@ -19,6 +19,12 @@
    ],
    "why": "CloudWatch signs as monitoring but its IAM prefix is cloudwatch."
   },
+  "s3control:GetPublicAccessBlock": {
+   "actions": [
+    "s3:GetAccountPublicAccessBlock"
+   ],
+   "why": "S3 Control's GetPublicAccessBlock reads the account-level block and is authorised by s3:GetAccountPublicAccessBlock (S3 Control API reference, GetPublicAccessBlock, Permissions). The reference data maps the boto3 method name it shares with S3's bucket-level GetPublicAccessBlock to s3:GetBucketPublicAccessBlock, which does not authorise the account read (PR 366 review)."
+  },
   "s3control:ListRegionalBuckets": {
    "actions": [
     "s3-outposts:ListRegionalBuckets"

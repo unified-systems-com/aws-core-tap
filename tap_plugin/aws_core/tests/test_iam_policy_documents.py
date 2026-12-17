@@ -324,7 +324,7 @@ class TestReaders:
         assert entry["derive"]["_key"] == "{partition}:{account}:global:{_principal_arn}:{PolicyName}"
         locations = {loc["path"]: loc["category"] for loc in entry["sensitivity"]["locations"]}
         assert locations["_policy_document"] == "access_policy"
-        assert {"_principal_name", "_principal_arn"} <= {p for p, c in locations.items() if c == "personal_data"}
+        assert not {"_principal_name", "_principal_arn"} & set(locations)  # identifiers, not declared (ruling Q192c)
         assert {op["op"] for op in entry["hydrate"]} == {"GetUserPolicy", "GetRolePolicy", "GetGroupPolicy"}
 
 
@@ -411,10 +411,11 @@ class TestGroupMembership:
         assert item["_member_user_arns"] == [ALICE]
         assert item[EDGE_READS]["_member_user_arns"] == PARTIAL
 
-    def test_group_sensitivity_declares_the_member_arns(self) -> None:
+    def test_group_sensitivity_does_not_declare_the_member_arns(self) -> None:
+        """Member ARNs are identifiers, not personal data (ruling Q192c), so the group declares no location."""
         sensitivity = _entry(GROUP)["sensitivity"]
-        assert sensitivity["status"] == "reviewed_may_contain"
-        assert {loc["path"]: loc["category"] for loc in sensitivity["locations"]}["_member_user_arns"] == "personal_data"
+        assert sensitivity["status"] == "reviewed_none_known"
+        assert "locations" not in sensitivity
 
 
 # --- the read policy ---------------------------------------------------------------------------------------------------

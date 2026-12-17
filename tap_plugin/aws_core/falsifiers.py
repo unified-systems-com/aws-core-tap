@@ -2085,6 +2085,13 @@ class _IamUserCredentialFalsifier(_IamFalsifier):
                 f"the grid's stored user name ({user_name!r}) does not match the resource name in its own user ARN "
                 f"({user_arn!r}); listing by name would ask about a different user than the one this ARN claims",
             )
+        if _arn_resource_kind(user_arn) != "user":
+            return _undetermined(
+                candidate,
+                "scope_unknown",
+                f"the grid's user ARN ({user_arn!r}) does not name a user; listing a user's {self.noun}s by that "
+                "name would ask about a different principal (aws-core-tap#362)",
+            )
         expected = Expected(source_id=credential_id, owner=None, name=None)
         client = session.client("iam", region_name=iam_endpoint_region(user_arn))
         try:

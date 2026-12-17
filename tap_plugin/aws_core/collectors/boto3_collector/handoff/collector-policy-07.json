@@ -2,6 +2,83 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "ReadQuicksight",
+      "Effect": "Allow",
+      "Action": [
+        "quicksight:ListActionConnectors",
+        "quicksight:ListAgents",
+        "quicksight:ListAnalyses",
+        "quicksight:ListApprovalPolicies",
+        "quicksight:ListBrands",
+        "quicksight:ListCustomPermissions",
+        "quicksight:ListDashboards",
+        "quicksight:ListDataSets",
+        "quicksight:ListDataSources",
+        "quicksight:ListDlpSettings",
+        "quicksight:ListFlows",
+        "quicksight:ListFolders",
+        "quicksight:ListGroups",
+        "quicksight:ListKnowledgeBases",
+        "quicksight:ListLimitsProfiles",
+        "quicksight:ListNamespaces",
+        "quicksight:ListOAuthClientApplications",
+        "quicksight:ListRefreshSchedules",
+        "quicksight:ListSpaces",
+        "quicksight:ListTagsForResource",
+        "quicksight:ListTemplates",
+        "quicksight:ListThemes",
+        "quicksight:ListTopics",
+        "quicksight:ListVPCConnections"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadRam",
+      "Effect": "Allow",
+      "Action": [
+        "ram:GetResourceShares",
+        "ram:ListPermissions"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadRbin",
+      "Effect": "Allow",
+      "Action": [
+        "rbin:ListRules",
+        "rbin:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadRds",
+      "Effect": "Allow",
+      "Action": [
+        "rds:DescribeBlueGreenDeployments",
+        "rds:DescribeDBClusterEndpoints",
+        "rds:DescribeDBClusterParameterGroups",
+        "rds:DescribeDBClusterSnapshotAttributes",
+        "rds:DescribeDBClusterSnapshots",
+        "rds:DescribeDBClusters",
+        "rds:DescribeDBInstances",
+        "rds:DescribeDBParameterGroups",
+        "rds:DescribeDBProxies",
+        "rds:DescribeDBProxyEndpoints",
+        "rds:DescribeDBProxyTargetGroups",
+        "rds:DescribeDBSecurityGroups",
+        "rds:DescribeDBShardGroups",
+        "rds:DescribeDBSnapshotAttributes",
+        "rds:DescribeDBSnapshots",
+        "rds:DescribeDBSubnetGroups",
+        "rds:DescribeEventSubscriptions",
+        "rds:DescribeGlobalClusters",
+        "rds:DescribeIntegrations",
+        "rds:DescribeOptionGroups",
+        "rds:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "ReadRedshift",
       "Effect": "Allow",
       "Action": [
@@ -151,6 +228,7 @@
       "Effect": "Allow",
       "Action": [
         "s3:GetAccessPointPolicyStatus",
+        "s3:GetAccountPublicAccessBlock",
         "s3:GetBucketLocation",
         "s3:GetBucketPolicy",
         "s3:GetBucketPolicyStatus",

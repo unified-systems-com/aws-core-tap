@@ -2,6 +2,77 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "ReadIam",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetAccessKeyLastUsed",
+        "iam:GetAccountPasswordPolicy",
+        "iam:GetAccountSummary",
+        "iam:GetCredentialReport",
+        "iam:GetGroup",
+        "iam:GetGroupPolicy",
+        "iam:GetLoginProfile",
+        "iam:GetOpenIDConnectProvider",
+        "iam:GetPolicyVersion",
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:GetSAMLProvider",
+        "iam:GetSSHPublicKey",
+        "iam:GetUser",
+        "iam:GetUserPolicy",
+        "iam:ListAccessKeys",
+        "iam:ListAccountAliases",
+        "iam:ListAttachedGroupPolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListAttachedUserPolicies",
+        "iam:ListGroupPolicies",
+        "iam:ListGroups",
+        "iam:ListInstanceProfileTags",
+        "iam:ListInstanceProfiles",
+        "iam:ListMFADeviceTags",
+        "iam:ListMFADevices",
+        "iam:ListOpenIDConnectProviderTags",
+        "iam:ListOpenIDConnectProviders",
+        "iam:ListPolicies",
+        "iam:ListPolicyTags",
+        "iam:ListRolePolicies",
+        "iam:ListRoleTags",
+        "iam:ListRoles",
+        "iam:ListSAMLProviders",
+        "iam:ListSSHPublicKeys",
+        "iam:ListServerCertificateTags",
+        "iam:ListServerCertificates",
+        "iam:ListServiceSpecificCredentials",
+        "iam:ListSigningCertificates",
+        "iam:ListUserPolicies",
+        "iam:ListUserTags",
+        "iam:ListUsers",
+        "iam:ListVirtualMFADevices"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadIdentitystore",
+      "Effect": "Allow",
+      "Action": [
+        "identitystore:ListGroups",
+        "identitystore:ListUsers"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadInspector",
+      "Effect": "Allow",
+      "Action": [
+        "inspector:DescribeAssessmentTargets",
+        "inspector:DescribeAssessmentTemplates",
+        "inspector:ListAssessmentTargets",
+        "inspector:ListAssessmentTemplates",
+        "inspector:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "ReadInspector2",
       "Effect": "Allow",
       "Action": [
@@ -223,65 +294,6 @@
         "lakeformation:ListDataCellsFilter",
         "lakeformation:ListLFTags",
         "lakeformation:ListResources"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadLambda",
-      "Effect": "Allow",
-      "Action": [
-        "lambda:GetPolicy",
-        "lambda:ListAliases",
-        "lambda:ListCapacityProviders",
-        "lambda:ListCodeSigningConfigs",
-        "lambda:ListEventSourceMappings",
-        "lambda:ListFunctionUrlConfigs",
-        "lambda:ListFunctions",
-        "lambda:ListLayerVersions",
-        "lambda:ListLayers",
-        "lambda:ListTags"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadLex",
-      "Effect": "Allow",
-      "Action": [
-        "lex:ListBotAliases",
-        "lex:ListBotVersions",
-        "lex:ListBots",
-        "lex:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadLicenseManager",
-      "Effect": "Allow",
-      "Action": [
-        "license-manager:ListLicenseAssetGroups",
-        "license-manager:ListLicenseAssetRulesets",
-        "license-manager:ListLicenseConfigurations",
-        "license-manager:ListLicenseManagerReportGenerators",
-        "license-manager:ListLicenses",
-        "license-manager:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadLicenseManagerLinuxSubscriptions",
-      "Effect": "Allow",
-      "Action": [
-        "license-manager-linux-subscriptions:ListRegisteredSubscriptionProviders",
-        "license-manager-linux-subscriptions:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadLicenseManagerUserSubscriptions",
-      "Effect": "Allow",
-      "Action": [
-        "license-manager-user-subscriptions:ListLicenseServerEndpoints",
-        "license-manager-user-subscriptions:ListTagsForResource"
       ],
       "Resource": "*"
     }

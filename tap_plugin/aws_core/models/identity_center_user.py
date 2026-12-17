@@ -8,7 +8,7 @@ from tap_grid.models import BaseModel
 
 
 class IdentityCenterUser(BaseModel):
-    """An IAM Identity Center user: a person (or service identity) that can be assigned to accounts and applications. Only the identifying names are typed; emails, phone numbers, addresses and every other profile attribute are personal data and are never collected."""
+    """An IAM Identity Center user: a person (or service identity) that can be assigned to accounts and applications. Only the identifying names are typed; the rest of the profile (emails, phone numbers, addresses and the other attributes) is kept in configuration as AWS returns it."""
 
     ENTITY_TYPE: ClassVar[str] = "aws_core__aws_identity_center_user"
     ENTITY_NAME: ClassVar[str] = "Identity Center User"
@@ -21,8 +21,8 @@ class IdentityCenterUser(BaseModel):
     # Event time (req-grid-entity-event-time, req-aws-core-models-5): not declared, on purpose. AWS states
     # one, and EVENT_TIME_PENDING says why it cannot be read truthfully today.
     EVENT_TIME_PENDING: ClassVar[str] = (
-        "AWS states when it was created (ListUsers Users[].CreatedAt), but the collector keeps it in no field and "
-        "drops it from configuration. Not declared (unified-systems-com/aws-core-tap#287)."
+        "AWS states when it was created (ListUsers Users[].CreatedAt), but the collector keeps it only in "
+        "configuration, in no typed field. Not declared (unified-systems-com/aws-core-tap#287)."
     )
 
     DEFAULT_DISPLAY: ClassVar[dict[str, Any]] = {

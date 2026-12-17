@@ -10,22 +10,8 @@
       "persist_configuration": true,
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
-        "status": "reviewed_may_contain",
-        "basis": "Read botocore sts GetCallerIdentity and iam ListAccountAliases output shapes and custom_fn aws_account_singleton, 2026-09-23; iam GetAccountPasswordPolicy (PasswordPolicy: settings only, no member carries the sensitive trait) and GetCredentialReport, of which only the report state and GeneratedTime reach this item (the report's rows never do), 2026-11-23.",
-        "locations": [
-          {
-            "path": "Arn",
-            "category": "personal_data",
-            "reason": "The calling principal's ARN; an IAM user name or assumed-role session name is often a person's username or email address.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "UserId",
-            "category": "personal_data",
-            "reason": "For an assumed role this is RoleId:session-name, and SSO session names are commonly the person's email address.",
-            "evidence": "reviewer_judgement"
-          }
-        ]
+        "status": "reviewed_none_known",
+        "basis": "Read botocore sts GetCallerIdentity and iam ListAccountAliases output shapes and custom_fn aws_account_singleton, 2026-09-23; iam GetAccountPasswordPolicy (PasswordPolicy: settings only, no member carries the sensitive trait) and GetCredentialReport, of which only the report state and GeneratedTime reach this item (the report's rows never do), 2026-11-23. Names, ids and ARNs of IAM principals are identifiers, stored as AWS returns them and not declared (ruling Q192c, 2026-12-17)."
       },
       "items_path": "[]",
       "natural_key": "Account",
@@ -842,33 +828,9 @@
         "basis": "Read botocore iam ListUsers and GetUser output shapes (User), ListAttachedUserPolicies, ListMFADevices, and custom_fn iam_users_described, 2026-09-28; GetLoginProfile (LoginProfile: UserName, CreateDate, PasswordResetRequired, MaxSigninSessionDuration; no password, which AWS never returns), 2026-11-23. MFA seeds are never requested; ListMFADevices returns device serial numbers only. Access keys and the other credentials are their own entries (aws_iam_access_key and its siblings).",
         "locations": [
           {
-            "path": "UserName",
-            "category": "personal_data",
-            "reason": "An IAM user name is often a person's username or email address.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_hydrate.user.data.User.UserName",
-            "category": "personal_data",
-            "reason": "GetUser repeats the user name inside the hydrate slot.",
-            "evidence": "reviewer_judgement"
-          },
-          {
             "path": "_hydrate.user.data.User.Tags",
             "category": "customer_content",
             "reason": "GetUser returns the user's tags inline. Operator-set tag values: arbitrary strings AWS does not constrain. The canonical tags field is persisted separately, by design (req-aws-collector-tags).",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_hydrate.login_profile.data.LoginProfile.UserName",
-            "category": "personal_data",
-            "reason": "GetLoginProfile repeats the user name inside the hydrate slot.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_hydrate.mfa_devices.data.MFADevices[].SerialNumber",
-            "category": "personal_data",
-            "reason": "A virtual MFA device serial is an ARN that embeds the user name; a hardware serial identifies a physical token.",
             "evidence": "reviewer_judgement"
           },
           {
@@ -1964,16 +1926,8 @@
       "persist_configuration": true,
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
-        "status": "reviewed_may_contain",
-        "basis": "Read botocore iam ListGroups and ListAttachedGroupPolicies output shapes (Path, GroupName, GroupId, Arn, CreateDate; PolicyName, PolicyArn) and custom_fn iam_groups_listed, 2026-10-29; GetGroup (Group; Users[]: User, of which only Arn is kept, in _member_user_arns), 2026-12-16. No member carries botocore's sensitive trait.",
-        "locations": [
-          {
-            "path": "_member_user_arns",
-            "category": "personal_data",
-            "reason": "Each member user's ARN embeds the user name, which is often a person's username or email address.",
-            "evidence": "reviewer_judgement"
-          }
-        ]
+        "status": "reviewed_none_known",
+        "basis": "Read botocore iam ListGroups and ListAttachedGroupPolicies output shapes (Path, GroupName, GroupId, Arn, CreateDate; PolicyName, PolicyArn) and custom_fn iam_groups_listed, 2026-10-29; GetGroup (Group; Users[]: User, of which only Arn is kept, in _member_user_arns), 2026-12-16. No member carries botocore's sensitive trait. Names, ids and ARNs of IAM principals are identifiers, stored as AWS returns them and not declared (ruling Q192c, 2026-12-17)."
       },
       "items_path": "[]",
       "natural_key": "Arn",
@@ -2029,30 +1983,6 @@
             "path": "_policy_document",
             "category": "access_policy",
             "reason": "The inline permission document: which actions on which resources the principal is granted or denied, and under what conditions; its conditions can name accounts, organization ids, source IPs and VPC endpoints.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_principal_name",
-            "category": "personal_data",
-            "reason": "The holding principal's name; a user name is often a person's username or email address.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_principal_arn",
-            "category": "personal_data",
-            "reason": "The holding principal's ARN embeds its name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_user_arn",
-            "category": "personal_data",
-            "reason": "The holding user's ARN embeds the user name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_hydrate.user_policy.data.UserName",
-            "category": "personal_data",
-            "reason": "GetUserPolicy repeats the user name inside the hydrate slot.",
             "evidence": "reviewer_judgement"
           }
         ]
@@ -2304,18 +2234,6 @@
             "redact": true
           },
           {
-            "path": "User.UserName",
-            "category": "personal_data",
-            "reason": "The name of the user a device is enabled for is often a person's username or email address.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "SerialNumber",
-            "category": "personal_data",
-            "reason": "A virtual MFA device serial is an ARN that embeds the device name, which is often a user name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
             "path": "_hydrate.tags",
             "category": "customer_content",
             "reason": "IAM returns the tag set in this slot. Operator-set tag values: arbitrary strings AWS does not constrain. The canonical tags field is persisted separately, by design (req-aws-collector-tags).",
@@ -2372,30 +2290,6 @@
         "status": "reviewed_may_contain",
         "basis": "Read botocore iam ListAccessKeys (AccessKeyMetadata: UserName, AccessKeyId, Status, CreateDate) and GetAccessKeyLastUsed (UserName, AccessKeyLastUsed: LastUsedDate, ServiceName, Region) output shapes and iam_credentials.walk_credentials, 2026-11-23. No member carries botocore's sensitive trait; the secret access key is returned only by CreateAccessKey, which is never called.",
         "locations": [
-          {
-            "path": "UserName",
-            "category": "personal_data",
-            "reason": "The name of the user that holds the credential is often a person's username or email address.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_user_name",
-            "category": "personal_data",
-            "reason": "The reader repeats the holding user's name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_user_arn",
-            "category": "personal_data",
-            "reason": "The holding user's ARN embeds the user name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_hydrate.last_used.data.UserName",
-            "category": "personal_data",
-            "reason": "GetAccessKeyLastUsed repeats the user name inside the hydrate slot.",
-            "evidence": "reviewer_judgement"
-          },
           {
             "path": "AccessKeyId",
             "category": "other",
@@ -2464,34 +2358,8 @@
       "persist_configuration": true,
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token). SSHPublicKeyBody is removed by the reader from GetSSHPublicKey's answer before the item is yielded, so it is never stored.",
       "sensitivity": {
-        "status": "reviewed_may_contain",
-        "basis": "Read botocore iam ListSSHPublicKeys output shape (SSHPublicKeys: UserName, SSHPublicKeyId, Status, UploadDate), GetSSHPublicKey output shape (SSHPublicKey: UserName, SSHPublicKeyId, Fingerprint, SSHPublicKeyBody, Status, UploadDate) and iam_credentials.walk_credentials, 2026-11-24. No member carries botocore's sensitive trait. SSHPublicKeyBody (a public key) is removed by the reader (iam_credentials._fingerprint), so it is never in the item, the configuration or a field (ruling Q150a); the fingerprint is kept.",
-        "locations": [
-          {
-            "path": "UserName",
-            "category": "personal_data",
-            "reason": "The name of the user that holds the credential is often a person's username or email address.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_user_name",
-            "category": "personal_data",
-            "reason": "The reader repeats the holding user's name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_user_arn",
-            "category": "personal_data",
-            "reason": "The holding user's ARN embeds the user name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_hydrate.public_key.data.SSHPublicKey.UserName",
-            "category": "personal_data",
-            "reason": "GetSSHPublicKey repeats the user name inside the hydrate slot.",
-            "evidence": "reviewer_judgement"
-          }
-        ]
+        "status": "reviewed_none_known",
+        "basis": "Read botocore iam ListSSHPublicKeys output shape (SSHPublicKeys: UserName, SSHPublicKeyId, Status, UploadDate), GetSSHPublicKey output shape (SSHPublicKey: UserName, SSHPublicKeyId, Fingerprint, SSHPublicKeyBody, Status, UploadDate) and iam_credentials.walk_credentials, 2026-11-24. No member carries botocore's sensitive trait. SSHPublicKeyBody (a public key) is removed by the reader (iam_credentials._fingerprint), so it is never in the item, the configuration or a field (ruling Q150a); the fingerprint is kept. Names, ids and ARNs of IAM principals are identifiers, stored as AWS returns them and not declared (ruling Q192c, 2026-12-17)."
       },
       "items_path": "[]",
       "natural_key": "_key",
@@ -2551,24 +2419,6 @@
         "basis": "Read botocore iam ListSigningCertificates output shape (Certificates: UserName, CertificateId, CertificateBody, Status, UploadDate) and iam_credentials.walk_credentials, 2026-11-23. No member carries botocore's sensitive trait. CertificateBody is the public PEM certificate, with no private key, and is kept in configuration (ruling Q150b); its subject may name a person.",
         "locations": [
           {
-            "path": "UserName",
-            "category": "personal_data",
-            "reason": "The name of the user that holds the credential is often a person's username or email address.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_user_name",
-            "category": "personal_data",
-            "reason": "The reader repeats the holding user's name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_user_arn",
-            "category": "personal_data",
-            "reason": "The holding user's ARN embeds the user name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
             "path": "CertificateBody",
             "category": "personal_data",
             "reason": "The certificate's subject and issuer are whatever its maker wrote, often a person's name or email address. Public, and kept (ruling Q150b).",
@@ -2622,34 +2472,8 @@
       "persist_configuration": true,
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
-        "status": "reviewed_may_contain",
-        "basis": "Read botocore iam ListServiceSpecificCredentials output shape (ServiceSpecificCredentials: UserName, Status, ServiceUserName, ServiceCredentialAlias, CreateDate, ExpirationDate, ServiceSpecificCredentialId, ServiceName) and iam_credentials.walk_credentials, 2026-11-23. No member carries botocore's sensitive trait; ServicePassword and ServiceCredentialSecret are returned only by Create/ResetServiceSpecificCredential, which are never called.",
-        "locations": [
-          {
-            "path": "UserName",
-            "category": "personal_data",
-            "reason": "The name of the user that holds the credential is often a person's username or email address.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_user_name",
-            "category": "personal_data",
-            "reason": "The reader repeats the holding user's name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "_user_arn",
-            "category": "personal_data",
-            "reason": "The holding user's ARN embeds the user name.",
-            "evidence": "reviewer_judgement"
-          },
-          {
-            "path": "ServiceUserName",
-            "category": "personal_data",
-            "reason": "The service user name is the IAM user name joined to the account id.",
-            "evidence": "reviewer_judgement"
-          }
-        ]
+        "status": "reviewed_none_known",
+        "basis": "Read botocore iam ListServiceSpecificCredentials output shape (ServiceSpecificCredentials: UserName, Status, ServiceUserName, ServiceCredentialAlias, CreateDate, ExpirationDate, ServiceSpecificCredentialId, ServiceName) and iam_credentials.walk_credentials, 2026-11-23. No member carries botocore's sensitive trait; ServicePassword and ServiceCredentialSecret are returned only by Create/ResetServiceSpecificCredential, which are never called. Names, ids and ARNs of IAM principals are identifiers, stored as AWS returns them and not declared (ruling Q192c, 2026-12-17)."
       },
       "items_path": "[]",
       "natural_key": "_key",
@@ -3412,12 +3236,6 @@
             "reason": "A pending change of the master user password, returned in plain text while the change is queued.",
             "evidence": "botocore_sensitive",
             "redact": true
-          },
-          {
-            "path": "MasterUsername",
-            "category": "personal_data",
-            "reason": "The master user name is operator-chosen and can be a person's name or email address.",
-            "evidence": "reviewer_judgement"
           },
           {
             "path": "TagList",
@@ -4673,19 +4491,109 @@
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
         "status": "reviewed_may_contain",
-        "basis": "Read botocore identitystore ListUsers output shape and custom_fn identity_center_users_described, 2026-10-29. botocore marks 35 members of a user sensitive (every profile attribute). The reader keeps only UserName and DisplayName; emails, phone numbers, addresses, photos and the rest never leave it.",
+        "basis": "Read botocore identitystore ListUsers output shape and custom_fn identity_center_users_described, 2026-10-29. botocore marks 35 members of a user sensitive (every profile attribute). None is secret material, so the reader keeps the user as AWS returns it (ruling Q192c, 2026-12-17). Every member that is data about the person is declared personal_data for tracking, never redacted (re-read against botocore 1.44.15, 2026-12-17, which also adds the unmarked Extensions map). UserName, UserId, UserArn, ExternalIds, CreatedBy and UpdatedBy are identifiers and not declared.",
         "locations": [
-          {
-            "path": "UserName",
-            "category": "personal_data",
-            "reason": "The user name; often a person's email address.",
-            "evidence": "botocore_sensitive"
-          },
           {
             "path": "DisplayName",
             "category": "personal_data",
             "reason": "The person's display name.",
             "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Name",
+            "category": "personal_data",
+            "reason": "The person's formatted, given, family and middle names and honorifics.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "NickName",
+            "category": "personal_data",
+            "reason": "The person's nickname.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Emails",
+            "category": "personal_data",
+            "reason": "The person's email addresses.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "PhoneNumbers",
+            "category": "personal_data",
+            "reason": "The person's phone numbers.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Addresses",
+            "category": "personal_data",
+            "reason": "The person's postal addresses.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "ProfileUrl",
+            "category": "personal_data",
+            "reason": "The URL of the person's profile. The reader removes its user info, query and fragment, where a credential can ride.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "UserType",
+            "category": "personal_data",
+            "reason": "The kind of user the person is in the organisation (employee, contractor, ...).",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Title",
+            "category": "personal_data",
+            "reason": "The person's job title.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "PreferredLanguage",
+            "category": "personal_data",
+            "reason": "The person's preferred language.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Locale",
+            "category": "personal_data",
+            "reason": "The person's locale (country and language).",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Timezone",
+            "category": "personal_data",
+            "reason": "The person's time zone.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Photos",
+            "category": "personal_data",
+            "reason": "URLs of the person's photos, with their type and display text. The reader removes each URL's user info, query and fragment, where a signature can ride.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Website",
+            "category": "personal_data",
+            "reason": "The person's website. The reader removes its user info, query and fragment, where a credential can ride.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Birthdate",
+            "category": "personal_data",
+            "reason": "The person's date of birth.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Roles",
+            "category": "personal_data",
+            "reason": "The person's roles in the organisation, with their type.",
+            "evidence": "botocore_sensitive"
+          },
+          {
+            "path": "Extensions",
+            "category": "personal_data",
+            "reason": "Extension attributes about the person (the enterprise extension carries such data as department, cost centre and manager).",
+            "evidence": "reviewer_judgement"
           }
         ]
       },
@@ -4967,12 +4875,12 @@
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
         "status": "reviewed_may_contain",
-        "basis": "Read botocore sns ListSubscriptions output shape and custom_fn sns_subscriptions_listed, 2026-10-29. botocore flags no member sensitive, but Endpoint is an email address, a phone number or a URL that can embed credentials: the reader drops it.",
+        "basis": "Read botocore sns ListSubscriptions output shape and custom_fn sns_subscriptions_listed, 2026-10-29. botocore flags no member sensitive. Endpoint is kept (ruling Q192c, 2026-12-17), except that an HTTP(S) URL is reduced by the reader to scheme and host: a webhook URL's path and query are secret material (a chat webhook carries its token in the path), and its user info and fragment can carry a credential too, so none of them reaches the item.",
         "locations": [
           {
             "path": "Endpoint",
-            "category": "credential",
-            "reason": "The delivery endpoint: an email address or phone number (personal data) or an HTTP(S) URL that can embed basic-auth credentials. The reader removes it before the item is built.",
+            "category": "personal_data",
+            "reason": "The delivery endpoint: an email address or phone number (data about a person, tracked), or an ARN or HTTP(S) URL. A URL is reduced by the reader to scheme and host before the item is built, since its path and query are a webhook's secret.",
             "evidence": "reviewer_judgement"
           }
         ]
@@ -5605,12 +5513,12 @@
       "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
         "status": "reviewed_may_contain",
-        "basis": "Read botocore guardduty ListMembers output shape and custom_fn guardduty_members_described, 2026-10-29. botocore marks Members[].Email sensitive; the reader drops it.",
+        "basis": "Read botocore guardduty ListMembers output shape and custom_fn guardduty_members_described, 2026-10-29. botocore marks Members[].Email sensitive; it is not secret material and is kept (ruling Q192c, 2026-12-17).",
         "locations": [
           {
             "path": "Email",
             "category": "personal_data",
-            "reason": "The member account's contact email address (botocore marks it sensitive). The reader removes it before the item is built.",
+            "reason": "The member account's contact email address (botocore marks it sensitive). Stored as AWS returns it.",
             "evidence": "botocore_sensitive"
           }
         ]
@@ -7782,12 +7690,6 @@
             "redact": true
           },
           {
-            "path": "MasterUsername",
-            "category": "personal_data",
-            "reason": "The master user name is operator-chosen and can be a person's name or email address.",
-            "evidence": "reviewer_judgement"
-          },
-          {
             "path": "TagList",
             "category": "customer_content",
             "reason": "Operator-set tag values: arbitrary strings AWS does not constrain. The canonical tags field is persisted separately, by design (req-aws-collector-tags).",
@@ -7846,12 +7748,6 @@
         "status": "reviewed_may_contain",
         "basis": "Read botocore rds DescribeDBSnapshots and DescribeDBSnapshotAttributes output shapes and custom_fn rds_db_snapshots_described, 2026-10-29; no sensitive-flagged member.",
         "locations": [
-          {
-            "path": "MasterUsername",
-            "category": "personal_data",
-            "reason": "The master user name is operator-chosen and can be a person's name or email address.",
-            "evidence": "reviewer_judgement"
-          },
           {
             "path": "TagList",
             "category": "customer_content",
@@ -7912,12 +7808,6 @@
         "status": "reviewed_may_contain",
         "basis": "Read botocore rds DescribeDBClusterSnapshots and DescribeDBClusterSnapshotAttributes output shapes and custom_fn rds_db_cluster_snapshots_described, 2026-10-29; no sensitive-flagged member.",
         "locations": [
-          {
-            "path": "MasterUsername",
-            "category": "personal_data",
-            "reason": "The master user name is operator-chosen and can be a person's name or email address.",
-            "evidence": "reviewer_judgement"
-          },
           {
             "path": "TagList",
             "category": "customer_content",
@@ -8188,12 +8078,6 @@
         "status": "reviewed_may_contain",
         "basis": "Read botocore rds DescribeDBProxies and ListTagsForResource output shapes, 2026-10-29; no sensitive-flagged member. Auth entries name a Secrets Manager secret by ARN, never its value.",
         "locations": [
-          {
-            "path": "Auth[].UserName",
-            "category": "personal_data",
-            "reason": "The database user a proxy authenticates as; operator-chosen, can be a person's name.",
-            "evidence": "reviewer_judgement"
-          },
           {
             "path": "Auth[].SecretArn",
             "category": "other",

@@ -615,7 +615,7 @@
           "minLength": 1
         },
         "category": {
-          "description": "credential: secret material that grants access if disclosed (keys, tokens, shared-secret headers, external ids). personal_data: data identifying a natural person (email addresses, human user or session names). customer_content: operator-authored payloads whose structure AWS does not constrain (environment variables, templates, patterns) and which may embed any other category. access_policy: resource or trust policy documents; not secret, but a map of who can reach what. free_text: operator-authored descriptions and comments. diagnostic: service-composed error or status messages that may echo sensitive input. other: none of these; the reason must say why it is listed.",
+          "description": "credential: secret material that grants access if disclosed (keys, tokens, shared-secret headers, external ids). personal_data: data about a natural person that is not an AWS identifier (email addresses, phone numbers, postal addresses, display names); tracked, never redacted. A name, id or ARN of an IAM user, role, group or other principal, a database user name or a session name is an identifier and is not declared (ruling Q192c). customer_content: operator-authored payloads whose structure AWS does not constrain (environment variables, templates, patterns) and which may embed any other category. access_policy: resource or trust policy documents; not secret, but a map of who can reach what. free_text: operator-authored descriptions and comments. diagnostic: service-composed error or status messages that may echo sensitive input. other: none of these; the reason must say why it is listed.",
           "type": "string",
           "enum": [
             "credential",

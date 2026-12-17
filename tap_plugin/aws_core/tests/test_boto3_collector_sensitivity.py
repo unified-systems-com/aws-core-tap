@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import functools
 import json
+import re
 
 import botocore.session
 import jsonschema
@@ -431,3 +432,24 @@ def _check_planted_secret_not_stored(entry):
 def test_a_secret_planted_at_every_redacted_path_is_not_stored():
     redacting = (e for e in _entries() if any(loc.get("redact") for loc in e["sensitivity"].get("locations", [])))
     assert_every(_by_type(redacting), _check_planted_secret_not_stored)
+
+
+#: The last path segment of an identifier: a principal's name, id or ARN, a device serial (an ARN for a virtual device),
+#: a service or database user name. None of these is personal data on the grid (ruling Q192c).
+_IDENTIFIER_SEGMENT = re.compile(
+    r"^(Arn|UserId|UserName|ServiceUserName|MasterUsername|SerialNumber|_principal_name|_user_name|_\w*_arns?)$"
+)
+
+
+@pytest.mark.spec("req-aws-collector-redaction-4")
+def test_no_identifier_is_declared_personal_data() -> None:
+    """George, Q192c (2026-12-17): "iam names are not personal data, they're essential data on the grid". A name, id
+    or ARN of a principal is an identifier; ``personal_data`` is for what describes a person (an email address, a
+    phone number, a display name)."""
+    offenders = [
+        (entry["entity_type"], location["path"])
+        for entry in _entries()
+        for location in entry["sensitivity"].get("locations", [])
+        if location["category"] == "personal_data" and _IDENTIFIER_SEGMENT.match(location["path"].rsplit(".", 1)[-1])
+    ]
+    assert not offenders, offenders

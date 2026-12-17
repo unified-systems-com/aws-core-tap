@@ -32,7 +32,7 @@ from tap_plugin.aws_core.collectors.boto3_collector.customfns import (
 from tap_plugin.aws_core.collectors.boto3_collector.listing import surface_statement
 from tap_plugin.aws_core.collectors.boto3_collector.manifest import manifest_entries
 from tap_plugin.aws_core.collectors.boto3_collector.projection import project_item
-from tap_plugin.aws_core.collectors.boto3_collector.source import iter_source
+from tap_plugin.aws_core.collectors.boto3_collector.source import SourceError, iter_source
 from tap_plugin.aws_core.falsifiers import (
     IamAccessKeyFalsifier,
     IamServiceSpecificCredentialFalsifier,
@@ -371,6 +371,22 @@ class TestWalk:
                 ic.shared_walk(session, iam)
         assert len(iam.called("list_users")) == 1 and ic.walk_of(session) is None
 
+    @pytest.mark.spec("req-aws-core-iam-credentials-3")
+    def test_a_list_users_that_stops_short_fails_the_entry(self) -> None:
+        """The users a short ``ListUsers`` did not return would have no surface and no items, and nothing would say so:
+        the walk fails, once per session, and no listing is asked of anyone (aws-core-tap#362)."""
+
+        class _Session:
+            pass
+
+        short = {"Users": [{"UserName": "alice", "Arn": ALICE, "Path": "/"}], "IsTruncated": True, "Marker": "m"}
+        session, iam = _Session(), _iam(list_users=short)
+        for _ in range(2):
+            with pytest.raises(SourceError, match="list_users did not reach the end"):
+                ic.shared_walk(session, iam)
+        assert len(iam.called("list_users")) == 1
+        assert not iam.called("list_access_keys")
+
     def test_the_walk_is_made_once_per_session_for_all_four_readers(self) -> None:
         class _Session:
             pass
@@ -492,9 +508,9 @@ class TestReaders:
         assert entry["tags"]["source"] == "none"
         assert entry["derive"]["_key"].startswith("{partition}:{account}:global:")
         assert _model(entity_type).NATURAL_KEY[:2] == ("partition", "account_id")
-        # The user name is personal data wherever the item carries it (ruling Q143e).
-        personal = {loc["path"] for loc in entry["sensitivity"]["locations"] if loc["category"] == "personal_data"}
-        assert {"UserName", "_user_name", "_user_arn"} <= personal
+        # The user name is an identifier, not personal data, and is not declared anywhere (ruling Q192c).
+        declared = {loc["path"] for loc in entry["sensitivity"].get("locations", [])}
+        assert not {"UserName", "_user_name", "_user_arn"} & declared
 
     def test_only_the_access_key_follows_a_cloudformation_type(self) -> None:
         identities = {t: _entry(t)["identity"] for t in NEW_TYPES}
@@ -852,6 +868,10 @@ class TestFalsifiers:
         # A user ARN naming another account than the row was observed in.
         other = f"arn:aws:iam::{OTHER_ACCOUNT}:user/alice"
         verdict = _judge(cls, client, _row(entity_type, id_field, credential_id + "B", user_arn=other))
+        assert (verdict.verdict, verdict.reason) == (UNDETERMINED, "scope_unknown")
+        # A "user" ARN that names a role of the same name (aws-core-tap#362).
+        role = f"arn:aws:iam::{ACCOUNT}:role/alice"
+        verdict = _judge(cls, client, _row(entity_type, id_field, credential_id + "C", user_arn=role))
         assert (verdict.verdict, verdict.reason) == (UNDETERMINED, "scope_unknown")
         getattr(client, method).assert_not_called()
 

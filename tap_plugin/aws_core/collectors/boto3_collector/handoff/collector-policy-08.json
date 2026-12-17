@@ -113,8 +113,12 @@
       "Action": [
         "securityhub:BatchGetAutomationRules",
         "securityhub:DescribeActionTargets",
+        "securityhub:DescribeHub",
         "securityhub:DescribeSecurityHubV2",
+        "securityhub:GetAdministratorAccount",
+        "securityhub:GetEnabledStandards",
         "securityhub:GetFindingAggregator",
+        "securityhub:GetFindings",
         "securityhub:GetInsights",
         "securityhub:ListAggregatorsV2",
         "securityhub:ListAutomationRules",
@@ -243,32 +247,6 @@
         "ssm:ListResourceComplianceSummaries",
         "ssm:ListResourceDataSync",
         "ssm:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadSso",
-      "Effect": "Allow",
-      "Action": [
-        "sso:GetApplicationInstance",
-        "sso:ListApplicationAssignments",
-        "sso:ListApplicationInstances",
-        "sso:ListApplicationProviders",
-        "sso:ListApplications",
-        "sso:ListInstances",
-        "sso:ListProfileAssociations",
-        "sso:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadSsoDirectory",
-      "Effect": "Allow",
-      "Action": [
-        "sso-directory:ListGroups",
-        "sso-directory:ListUsers",
-        "sso-directory:SearchGroups",
-        "sso-directory:SearchUsers"
       ],
       "Resource": "*"
     }

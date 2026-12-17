@@ -2,6 +2,65 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "ReadLambda",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetPolicy",
+        "lambda:ListAliases",
+        "lambda:ListCapacityProviders",
+        "lambda:ListCodeSigningConfigs",
+        "lambda:ListEventSourceMappings",
+        "lambda:ListFunctionUrlConfigs",
+        "lambda:ListFunctions",
+        "lambda:ListLayerVersions",
+        "lambda:ListLayers",
+        "lambda:ListTags"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadLex",
+      "Effect": "Allow",
+      "Action": [
+        "lex:ListBotAliases",
+        "lex:ListBotVersions",
+        "lex:ListBots",
+        "lex:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadLicenseManager",
+      "Effect": "Allow",
+      "Action": [
+        "license-manager:ListLicenseAssetGroups",
+        "license-manager:ListLicenseAssetRulesets",
+        "license-manager:ListLicenseConfigurations",
+        "license-manager:ListLicenseManagerReportGenerators",
+        "license-manager:ListLicenses",
+        "license-manager:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadLicenseManagerLinuxSubscriptions",
+      "Effect": "Allow",
+      "Action": [
+        "license-manager-linux-subscriptions:ListRegisteredSubscriptionProviders",
+        "license-manager-linux-subscriptions:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadLicenseManagerUserSubscriptions",
+      "Effect": "Allow",
+      "Action": [
+        "license-manager-user-subscriptions:ListLicenseServerEndpoints",
+        "license-manager-user-subscriptions:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "ReadLogs",
       "Effect": "Allow",
       "Action": [
@@ -161,6 +220,7 @@
       "Sid": "ReadOrganizations",
       "Effect": "Allow",
       "Action": [
+        "organizations:DescribeAccount",
         "organizations:DescribeOrganization",
         "organizations:DescribePolicy",
         "organizations:ListAWSServiceAccessForOrganization",
@@ -182,6 +242,14 @@
       "Action": [
         "osis:GetPipeline",
         "osis:ListPipelines"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadOsm",
+      "Effect": "Allow",
+      "Action": [
+        "osm:ListTagsForResource"
       ],
       "Resource": "*"
     },
@@ -215,83 +283,6 @@
         "qbusiness:ListRetrievers",
         "qbusiness:ListTagsForResource",
         "qbusiness:ListWebExperiences"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadQuicksight",
-      "Effect": "Allow",
-      "Action": [
-        "quicksight:ListActionConnectors",
-        "quicksight:ListAgents",
-        "quicksight:ListAnalyses",
-        "quicksight:ListApprovalPolicies",
-        "quicksight:ListBrands",
-        "quicksight:ListCustomPermissions",
-        "quicksight:ListDashboards",
-        "quicksight:ListDataSets",
-        "quicksight:ListDataSources",
-        "quicksight:ListDlpSettings",
-        "quicksight:ListFlows",
-        "quicksight:ListFolders",
-        "quicksight:ListGroups",
-        "quicksight:ListKnowledgeBases",
-        "quicksight:ListLimitsProfiles",
-        "quicksight:ListNamespaces",
-        "quicksight:ListOAuthClientApplications",
-        "quicksight:ListRefreshSchedules",
-        "quicksight:ListSpaces",
-        "quicksight:ListTagsForResource",
-        "quicksight:ListTemplates",
-        "quicksight:ListThemes",
-        "quicksight:ListTopics",
-        "quicksight:ListVPCConnections"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadRam",
-      "Effect": "Allow",
-      "Action": [
-        "ram:GetResourceShares",
-        "ram:ListPermissions"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadRbin",
-      "Effect": "Allow",
-      "Action": [
-        "rbin:ListRules",
-        "rbin:ListTagsForResource"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ReadRds",
-      "Effect": "Allow",
-      "Action": [
-        "rds:DescribeBlueGreenDeployments",
-        "rds:DescribeDBClusterEndpoints",
-        "rds:DescribeDBClusterParameterGroups",
-        "rds:DescribeDBClusterSnapshotAttributes",
-        "rds:DescribeDBClusterSnapshots",
-        "rds:DescribeDBClusters",
-        "rds:DescribeDBInstances",
-        "rds:DescribeDBParameterGroups",
-        "rds:DescribeDBProxies",
-        "rds:DescribeDBProxyEndpoints",
-        "rds:DescribeDBProxyTargetGroups",
-        "rds:DescribeDBSecurityGroups",
-        "rds:DescribeDBShardGroups",
-        "rds:DescribeDBSnapshotAttributes",
-        "rds:DescribeDBSnapshots",
-        "rds:DescribeDBSubnetGroups",
-        "rds:DescribeEventSubscriptions",
-        "rds:DescribeGlobalClusters",
-        "rds:DescribeIntegrations",
-        "rds:DescribeOptionGroups",
-        "rds:ListTagsForResource"
       ],
       "Resource": "*"
     }
