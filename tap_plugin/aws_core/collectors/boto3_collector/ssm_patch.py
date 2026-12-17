@@ -11,8 +11,8 @@ makes the calls once per (run, region) and the four ``custom_fn`` wrappers in :m
   entries are skipped for the region rather than read as a region with nothing managed.
 - ``ListTagsForResource`` (``ManagedInstance``) for a hybrid node; an EC2 node's tags are on the EC2 instance.
 - ``DescribeInstancePatchStates``, 50 instances per call: each instance's last patch operation, held on the instance
-  (A1). ``OwnerInformation``, which botocore marks sensitive, is dropped as the response is read and never reaches an
-  item.
+  (A1). ``OwnerInformation``, which botocore marks sensitive, is operator-written text, not a secret, so it is kept
+  with the rest of the state (George Q204, 2026-12-17, under ruling Q192c; A1 had it dropped).
 - ``DescribePatchBaselines`` with no filter, read only when some instance has a patch state: which operating system
   each baseline patches, so a patch can be keyed by operating system. Nothing from it is emitted here; the baselines
   themselves are the baseline walk's (:mod:`.ssm_baselines`, Q139a).
@@ -187,7 +187,6 @@ def _patch_states(client: Any, ids: list[str]) -> tuple[dict[str, dict[str, Any]
         chunk = ids[start : start + PATCH_STATES_PER_CALL]
         try:
             for state in _pages(client, "describe_instance_patch_states", "InstancePatchStates", InstanceIds=chunk):
-                state.pop("OwnerInformation", None)  # botocore-sensitive; never kept (ruling A1)
                 if isinstance(state.get("InstallOverrideList"), str):
                     # An https URL may be presigned: its query string is a credential, the location is not.
                     state["InstallOverrideList"] = without_credentials(state["InstallOverrideList"])

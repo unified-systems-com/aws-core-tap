@@ -1001,8 +1001,9 @@ expiry. AWS has no tag operation for any of the four (botocore 1.44.7), so `tags
 **No secret; public material only where ruled.** Never a secret, a password or a private key. AWS returns a secret
 access key or service password only from the Create/Reset calls, which are never made. The SSH public key carries
 its `fingerprint`, from `GetSSHPublicKey` called per key with `Encoding="SSH"` (a hydrate op, slot `public_key`;
-`null` when the call did not answer); the key body that call returns beside it is removed by the reader
-(`iam_credentials._fingerprint`) before the item leaves the walk, and is never stored (ruling Q150a, 2026-11-24).
+`null` when the call did not answer); the public key body that call returns beside it is kept in the stored
+configuration (George Q204, 2026-12-17: a public key is not secret, and only secrets are withheld under ruling
+Q192c; ruling Q150a, 2026-11-24, which removed it, is replaced).
 `ListSigningCertificates` returns each certificate's body (public PEM text) with its row, and it is kept in
 `configuration` as AWS sent it (ruling Q150b, 2026-11-24): its notAfter is the certificate's end.
 
@@ -1083,7 +1084,7 @@ rotation times are other times and stay typed fields.
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
 | req-aws-core-iam-credentials-1 | Four Credential Types | Implemented | Access keys, SSH public keys, signing certificates and service-specific credentials are four node types, each keyed by `(partition, account_id, <credential id>)`, each carrying its holding user, status and creation time, collected for every user the account lists. | `tests/test_iam_credentials.py::TestReaders`. |
-| req-aws-core-iam-credentials-2 | No Secret, No SSH Key Body | Implemented | No secret, password or SSH key body reaches an item, the batch, a field or the stored configuration; an SSH key body planted in `GetSSHPublicKey`'s answer is absent from the node. The signing certificate's public body is kept (`-11`). | `tests/test_iam_credentials.py::TestWalk::test_an_ssh_key_body_never_leaves_the_walk_and_its_fingerprint_does`. Rulings Q142a, Q150a. |
+| req-aws-core-iam-credentials-2 | No Secret | Implemented | No secret or password reaches an item, the batch, a field or the stored configuration. Public material is kept: the SSH public key body `GetSSHPublicKey` returns is in the stored configuration, as the signing certificate's public body is (`-11`). | `tests/test_iam_credentials.py::TestWalk::test_an_ssh_key_body_is_kept_with_its_fingerprint`. Rulings Q142a, George Q204 (2026-12-17; replaces Q150a). |
 | req-aws-core-iam-credentials-3 | Contained Per User, Surface Per Listing | Implemented | The user contains each credential through that type's `HOLDS_*` edge; every observed user records one surface per edge type; a user with none is complete-empty; a denied, failed or short listing is incomplete and contributes no items; a reader that did not finish leaves its surfaces not admitted. A run that selected some of the four types lists and hydrates only those. | `tests/test_iam_credentials.py::TestContainment`, `::TestWalk`, `::TestSelectedKinds`, `tests/test_boto3_collector_selection_run.py::TestIncludeOneCredentialType`. |
 | req-aws-core-iam-credentials-4 | A Falsifier Per Type | Implemented | Each type's falsifier answers present, dropped and forbidden from the user's listing, refuses before any call when the row's user name, ARN or account disagree, treats a deleted user as undetermined, and reaches the GovCloud endpoint for a GovCloud ARN. | `tests/test_iam_credentials.py::TestFalsifiers`. |
 | req-aws-core-iam-credentials-5 | Credential Report Read, Generated Only When Asked | Implemented | With the option absent or false the run never calls `GenerateCredentialReport`; with it true the run calls it before reading. "No report", "expired" and "in progress" are states, distinct from "not read". | `tests/test_iam_credentials.py::TestCredentialReport`. Ruling Q143a. |
@@ -2728,7 +2729,8 @@ and the per-patch list is not stored.
   - It carries the last patch operation's fields, all nullable: patch group, baseline id, operation, start and
     end, reboot option, snapshot, and the twelve counts.
   - Null means not observed: never scanned, or the read failed.
-  - `OwnerInformation` is botocore-sensitive. It is dropped as the response is read and is in no item.
+  - `OwnerInformation` is botocore-sensitive. It is operator-written text, not a secret, so it is kept in the
+    stored patch state and is not a field (George Q204, 2026-12-17; A1 had it dropped).
   - `InstallOverrideList` is an https or `s3://` URL. An https URL can be presigned, with its signature and any
     session token in the query string, so it is reduced to scheme, host and path as the response is read (as
     EventBridge's `InvocationEndpoint` is).
@@ -2787,8 +2789,8 @@ and the per-patch list is not stored.
   (`DescribeInstancePatchStates` holds no scan result for it: never scanned, or the state aged out) makes its
   `REPORTS_PATCH` and `USES_PATCH_BASELINE` reads `partial`: no scan was observed, so the run claims neither scope
   whole and proposes removing no edge an earlier scan wrote (PR 302 review; the principle of Q161 below).
-- **Stored, as every entry is** (`req-aws-collector-redaction-1`). `OwnerInformation` is never in an item, so it
-  is never stored. `IPAddress` is declared under its real category and stored, as `req-aws-collector-redaction-2`
+- **Stored, as every entry is** (`req-aws-collector-redaction-1`). `OwnerInformation` is stored in the patch state and
+  declared `free_text` (George Q204, 2026-12-17). `IPAddress` is declared under its real category and stored, as `req-aws-collector-redaction-2`
   rules for a botocore-sensitive member that is not secret material. The per-patch list the `REPORTS_PATCH` edges
   are read from is not in the managed instance's stored configuration (Q147 option 3): the entry declares it
   `edge_only` (`req-aws-collector-source-12`). In its place an instance with a patch state stores `_patch_list`, a note
@@ -2817,7 +2819,7 @@ and the per-patch list is not stored.
 | ACID | Title | Status | Description | Notes |
 | --- | --- | :---: | --- | --- |
 | req-aws-core-ssm-patch-state-1 | Managed Instances Keyed By Instance Id | Implemented | Every instance `DescribeInstanceInformation` returns, read to its end, is one `aws_ssm_managed_instance` keyed by its `InstanceId`. | `tests/test_ssm_patch_state.py` |
-| req-aws-core-ssm-patch-state-2 | Patch State On The Instance | Implemented | The last patch operation's group, baseline, operation, times and counts are typed nullable fields of the instance (ruling A1). `OwnerInformation` reaches no item, field or stored configuration; the IP address reaches no field. | |
+| req-aws-core-ssm-patch-state-2 | Patch State On The Instance | Implemented | The last patch operation's group, baseline, operation, times and counts are typed nullable fields of the instance (ruling A1). `OwnerInformation` is kept in the stored configuration and reaches no field (George Q204, 2026-12-17); the IP address reaches no field. | |
 | req-aws-core-ssm-patch-state-3 | Linked To Its EC2 Instance And Baseline | Implemented | An EC2-backed instance has `REPRESENTS_EC2_INSTANCE` to the EC2 instance, a hybrid one does not. `USES_PATCH_BASELINE` names the baseline by the `BaselineId` AWS returns, an AWS-provided ARN included. | |
 | req-aws-core-ssm-patch-state-4 | Tags From The Right Surface | Implemented | A hybrid node's tags are read by `ListTagsForResource` (`ManagedInstance`). An EC2 node's are left unread, because they are the EC2 instance's. | |
 | req-aws-core-ssm-patch-state-5 | Shared Patch Nodes, Gaps Only | Implemented | A patch is one `aws_ssm_patch` per (partition, operating system, KBId), sent once per run, and made only when it is a gap on some instance. An instance reaches it by `REPORTS_PATCH` carrying its own `state`, `severity` and `installed_time` (null for not installed) only for a row in `MISSING`, `FAILED`, `INSTALLED_PENDING_REBOOT`, `INSTALLED_REJECTED` or `AVAILABLE_SECURITY_UPDATE`; an `INSTALLED`, `INSTALLED_OTHER` or `NOT_APPLICABLE` row is neither edge nor node and is carried by the instance's count fields. The per-patch list is not in the instance's stored configuration, which instead carries a note naming `DescribeInstancePatches`. A gap that closes is sent as no edge under a complete `REPORTS_PATCH` claim, so its old edge is a removal proposal, not left as a live claim the run made. | Rulings B2 and Q147 option 3. |

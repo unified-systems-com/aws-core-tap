@@ -97,6 +97,8 @@ BUCKET_NAME = "gov-data-bucket"
 BUCKET_ARN = f"arn:{PARTITION}:s3:::{BUCKET_NAME}"
 ROLE_ARN = f"arn:{PARTITION}:iam::{MGMT}:role/CrossAccountAudit"
 CANARY_IP = "198.51.100.77"
+#: An Access Analyzer condition value: kept (George Q204, 2026-12-17).
+CONDITION_VALUE = "203.0.113.0/24"
 CANARY_TEXT = "canary-description-must-not-be-stored"
 
 FSBP_ID = "standards/aws-foundational-security-best-practices/v/1.0.0"
@@ -361,7 +363,7 @@ def with_findings(aws: FakeAws | None = None) -> FakeAws:
                     "isPublic": False,
                     "principal": {"AWS": "999999999999"},
                     "action": ["s3:GetObject", "s3:ListBucket"],
-                    "condition": {"aws:SourceIp": CANARY_IP},
+                    "condition": {"aws:SourceIp": CONDITION_VALUE},
                     "createdAt": "2026-10-01T00:00:00Z",
                     "analyzedAt": "2026-10-01T00:00:00Z",
                     "updatedAt": "2026-10-01T00:00:00Z",
@@ -742,7 +744,7 @@ class TestSecurityHub:
 
 class TestAccessAnalyzer:
     @pytest.mark.spec("req-aws-landing-zone-findings-1", "req-aws-landing-zone-findings-7")
-    def test_external_access_findings_carry_the_condition_summary_keys_only(self) -> None:
+    def test_external_access_findings_carry_the_condition_summary_with_its_values(self) -> None:
         aws = with_findings()
         read = collect(aws)
         finding = next(
@@ -754,6 +756,7 @@ class TestAccessAnalyzer:
             BUCKET_ARN,
         )
         assert finding["condition_keys"] == ["aws:SourceIp"]
+        assert finding["condition"] == {"aws:SourceIp": CONDITION_VALUE}  # George Q204
         assert finding["principal"] == {"AWS": "999999999999"} and finding["is_public"] is False
         assert finding["actions"] == ["s3:GetObject", "s3:ListBucket"]
         calls: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -774,7 +777,12 @@ class TestAccessAnalyzer:
             n["node"] for n in _nodes(read, ACCESS_ANALYZER_FINDING) if n["node"]["finding_id"] == "aa-unused-1"
         )
         assert finding["finding_type"] == "UnusedIAMRole"
-        assert (finding["condition_keys"], finding["principal"], finding["is_public"]) == (None, None, None)
+        assert (finding["condition_keys"], finding["condition"], finding["principal"], finding["is_public"]) == (
+            None,
+            None,
+            None,
+            None,
+        )
         assert (_id(ACCESS_ANALYZER_FINDING, key), _id("aws_core__aws_iam_role", ROLE_ARN)) in _edges(
             read, CONCERNS_RESOURCE
         )
@@ -1149,7 +1157,7 @@ class TestDeclarations:
         assert rule["input_parameters"] == {"canary": CANARY_TEXT}
 
     @pytest.mark.spec("req-aws-landing-zone-findings-7", "req-aws-collector-manifest-6")
-    def test_condition_values_standards_input_and_pack_parameters_are_still_not_stored(self) -> None:
+    def test_standards_input_and_pack_parameters_are_still_not_stored(self) -> None:
         read = collect(with_findings())
         dumped = json.dumps(
             [

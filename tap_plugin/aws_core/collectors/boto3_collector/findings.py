@@ -890,8 +890,12 @@ class FindingsReads:
             if external and isinstance(principal, dict)
             else None,
             "actions": _str_list(finding.get("action")) if external else None,
-            # The condition summary: the condition KEYS only. Values (org ids, VPCs, IP ranges) are not kept.
+            # The condition summary: its keys, and the whole map with its values (org ids, VPCs, IP ranges). The
+            # values are not secret, so they are kept (George Q204, 2026-12-17, under ruling Q192c).
             "condition_keys": sorted(str(k) for k in condition) if external and isinstance(condition, dict) else None,
+            "condition": {str(k): str(v) for k, v in condition.items()}
+            if external and isinstance(condition, dict)
+            else None,
             "error": str(finding.get("error") or ""),
             "created_at": _iso(finding.get("createdAt")),
             "updated_at": _iso(finding.get("updatedAt")),

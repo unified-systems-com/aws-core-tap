@@ -2354,12 +2354,12 @@
       "source": {
         "custom_fn": "iam_ssh_public_keys_listed"
       },
-      "why": "Enumerate every IAM user's SSH public keys (CodeCommit access over SSH): status, upload time and fingerprint. GetSSHPublicKey (Encoding SSH) is called per key for its fingerprint, and the key body it returns beside it is removed by the reader before the item is yielded, so it is never stored (ruling Q150a, 2026-11-24). The run lists every user's SSH public keys once (iam_credentials.py), and each user's listing, read to its end, is recorded as that user's surface: a key the listing stops naming is a question for its falsifier, not a deletion.",
+      "why": "Enumerate every IAM user's SSH public keys (CodeCommit access over SSH): status, upload time and fingerprint. GetSSHPublicKey (Encoding SSH) is called per key for its fingerprint, and the public key body it returns beside it is stored with it (George Q204, 2026-12-17: a public key is not secret, and only secrets are withheld). The run lists every user's SSH public keys once (iam_credentials.py), and each user's listing, read to its end, is recorded as that user's surface: a key the listing stops naming is a question for its falsifier, not a deletion.",
       "persist_configuration": true,
-      "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token). SSHPublicKeyBody is removed by the reader from GetSSHPublicKey's answer before the item is yielded, so it is never stored.",
+      "persist_configuration_why": "On: the whole response is stored, so the grid keeps everything AWS returns for this type (collect everything, exclude only obvious secret material: req-aws-collector-redaction). Removed before storage: none declared; and any string whose key names a secret (password, secret, private key, API key, token).",
       "sensitivity": {
         "status": "reviewed_none_known",
-        "basis": "Read botocore iam ListSSHPublicKeys output shape (SSHPublicKeys: UserName, SSHPublicKeyId, Status, UploadDate), GetSSHPublicKey output shape (SSHPublicKey: UserName, SSHPublicKeyId, Fingerprint, SSHPublicKeyBody, Status, UploadDate) and iam_credentials.walk_credentials, 2026-11-24. No member carries botocore's sensitive trait. SSHPublicKeyBody (a public key) is removed by the reader (iam_credentials._fingerprint), so it is never in the item, the configuration or a field (ruling Q150a); the fingerprint is kept. Names, ids and ARNs of IAM principals are identifiers, stored as AWS returns them and not declared (ruling Q192c, 2026-12-17)."
+        "basis": "Read botocore iam ListSSHPublicKeys output shape (SSHPublicKeys: UserName, SSHPublicKeyId, Status, UploadDate), GetSSHPublicKey output shape (SSHPublicKey: UserName, SSHPublicKeyId, Fingerprint, SSHPublicKeyBody, Status, UploadDate) and iam_credentials.walk_credentials, 2026-11-24. No member carries botocore's sensitive trait. SSHPublicKeyBody is a public key, not secret material, so it is kept in the configuration with the fingerprint (George Q204, 2026-12-17, under ruling Q192c; previously removed under Q150a). Names, ids and ARNs of IAM principals are identifiers, stored as AWS returns them and not declared (ruling Q192c, 2026-12-17)."
       },
       "items_path": "[]",
       "natural_key": "_key",
@@ -2387,7 +2387,7 @@
         {
           "key": "public_key",
           "op": "GetSSHPublicKey",
-          "why": "The key's fingerprint, which names the key without its body: the body is removed before storage (ruling Q150a)."
+          "why": "The key's fingerprint and its public key body, both kept (George Q204, 2026-12-17)."
         }
       ],
       "tags": {
@@ -30521,7 +30521,7 @@
       },
       "sensitivity": {
         "status": "reviewed_may_contain",
-        "basis": "Walked botocore 1.44.7 ssm output shapes for DescribeInstanceInformation, DescribeInstancePatchStates, DescribePatchBaselines, DescribeInstancePatches, ListResourceComplianceSummaries and ListComplianceItems for the sensitive trait, and read custom_fn walk_ssm (ssm_patch.py), 2026-11-22. Flagged: InstanceInformation.IPAddress and InstancePatchState.OwnerInformation; the walk drops OwnerInformation as the response is read, so it is in no item (ruling A1).",
+        "basis": "Walked botocore 1.44.7 ssm output shapes for DescribeInstanceInformation, DescribeInstancePatchStates, DescribePatchBaselines, DescribeInstancePatches, ListResourceComplianceSummaries and ListComplianceItems for the sensitive trait, and read custom_fn walk_ssm (ssm_patch.py), 2026-11-22. Flagged: InstanceInformation.IPAddress and InstancePatchState.OwnerInformation. Neither is secret material, so both are stored (George Q204, 2026-12-17, under ruling Q192c: only secrets are withheld; OwnerInformation was dropped under A1 until then).",
         "locations": [
           {
             "path": "IPAddress",
@@ -30546,6 +30546,12 @@
             "category": "other",
             "reason": "The role name the node's credentials come from: an identifier, not a credential.",
             "evidence": "reviewer_judgement"
+          },
+          {
+            "path": "_patch_state.OwnerInformation",
+            "category": "free_text",
+            "reason": "Operator-written text about the managed node's owner, kept with the patch state; botocore marks it sensitive. Not secret material, so it is stored and not projected to a field.",
+            "evidence": "botocore_sensitive"
           },
           {
             "path": "_patch_state.InstallOverrideList",

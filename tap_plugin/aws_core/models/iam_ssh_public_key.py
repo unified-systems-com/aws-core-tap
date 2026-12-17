@@ -11,14 +11,14 @@ from tap_grid.models import BaseModel
 class IamSshPublicKey(BaseModel):
     """An SSH public key an IAM user has uploaded, for AWS CodeCommit: its id, status, upload time and fingerprint.
 
-    The fingerprint comes from ``GetSSHPublicKey`` (``Encoding="SSH"``); the key body that call returns beside it is
-    removed before storage and is never a field (ruling Q150a, 2026-11-24)."""
+    The fingerprint comes from ``GetSSHPublicKey`` (``Encoding="SSH"``); the public key body that call returns beside
+    it is kept in the stored configuration, not as a field (George Q204, 2026-12-17: only secrets are withheld)."""
 
     ENTITY_TYPE: ClassVar[str] = "aws_core__aws_iam_ssh_public_key"
     ENTITY_NAME: ClassVar[str] = "IAM SSH Public Key"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "An SSH public key an IAM user has uploaded (for CodeCommit): id, status, upload time and fingerprint, "
-        "never the key body."
+        "with the public key body in its configuration."
     )
     ENTITY_ICON: ClassVar[str] = "aws-iam"
     # The type's dimensions, declared in this one place: aws_core's cloud default and computing_core's standard

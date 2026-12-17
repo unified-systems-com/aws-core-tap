@@ -19,9 +19,10 @@ class AwsAccessAnalyzerFinding(BaseModel):
     (``HOLDS_ACCESS_ANALYZER_FINDING``). ``CONCERNS_RESOURCE`` points at the S3 bucket, IAM role or IAM
     user it names, by ARN.
 
-    ``principal``, ``actions``, ``is_public`` and ``condition_keys`` come from the external-access
-    summary and are null for a v2 summary, which carries none. ``condition_keys`` is the condition
-    summary: the condition's keys only, never its values.
+    ``principal``, ``actions``, ``is_public``, ``condition_keys`` and ``condition`` come from the
+    external-access summary and are null for a v2 summary, which carries none. ``condition_keys`` is the
+    condition summary's keys; ``condition`` is the summary itself, each key with its value (George Q204,
+    2026-12-17: the values are not secret, so they are kept).
 
     Spec: specs/spec-aws-core-landing-zone.md (req-aws-landing-zone-findings)
     """
@@ -76,6 +77,7 @@ class AwsAccessAnalyzerFinding(BaseModel):
         "principal": {"type": ["object", "null"], "additionalProperties": {"type": "string"}},
         "actions": {"type": ["array", "null"], "items": {"type": "string"}},
         "condition_keys": {"type": ["array", "null"], "items": {"type": "string"}},
+        "condition": {"type": ["object", "null"], "additionalProperties": {"type": "string"}},
         "error": {"type": ["string", "null"]},
         "created_at": {"type": ["string", "null"]},
         "updated_at": {"type": ["string", "null"]},
@@ -101,6 +103,7 @@ class AwsAccessAnalyzerFinding(BaseModel):
     principal = models.JSONField(null=True, blank=True, default=None)
     actions = models.JSONField(null=True, blank=True, default=None)
     condition_keys = models.JSONField(null=True, blank=True, default=None)
+    condition = models.JSONField(null=True, blank=True, default=None)
     error = models.CharField(max_length=255, null=True, blank=True, default=None)
     created_at = models.CharField(max_length=40, null=True, blank=True, default=None)
     updated_at = models.CharField(max_length=40, null=True, blank=True, default=None)
