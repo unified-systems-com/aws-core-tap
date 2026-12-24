@@ -44,8 +44,8 @@ dynamic = ["version"]
 # "sbom" it finds is prose or the release-sbom workflow, so it installs beside 0.15 and 0.16 alike.
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
-    "boto3==1.44.15",
-    "botocore==1.44.15",
+    "boto3==1.45.8",
+    "botocore==1.45.8",
     "computing-core-tap>=0.15.0,<0.17",
 ]
 
