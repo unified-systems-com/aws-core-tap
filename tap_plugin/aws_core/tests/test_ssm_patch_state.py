@@ -787,7 +787,7 @@ def test_a_closed_gap_is_a_complete_surface_absence_and_its_edge_is_proposed_for
     # req-grid-reconcile-edge-authority-8); bind one as run_collection does, with authority off.
     run = create_batch(
         source="t:ssm-second-run", name="second run", description="the run after the patch was installed",
-        metadata={RUN_CONFIG_KEY: run_config(authority=False, budget=None, collector="test")},
+        metadata={RUN_CONFIG_KEY: run_config(authority_off="both", budget=0, collector="test")},
     )
     ambient = get_caller_context()
     set_caller_context(CallerContext(user=ambient.user if ambient else None, batch_id=str(run.entity_id)))
@@ -837,7 +837,7 @@ def test_an_instance_whose_patch_state_is_gone_keeps_its_edges(_stub_ssm) -> Non
     _stub_ssm.states = [state for state in _stub_ssm.states if state["InstanceId"] != EC2_ID]
     run = create_batch(
         source="t:ssm-unscanned-run", name="unscanned run", description="the run after the patch state aged out",
-        metadata={RUN_CONFIG_KEY: run_config(authority=False, budget=None, collector="test")},
+        metadata={RUN_CONFIG_KEY: run_config(authority_off="both", budget=0, collector="test")},
     )
     ambient = get_caller_context()
     set_caller_context(CallerContext(user=ambient.user if ambient else None, batch_id=str(run.entity_id)))

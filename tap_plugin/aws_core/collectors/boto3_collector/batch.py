@@ -311,10 +311,12 @@ def withhold_retired_undeclared_edges(addressed: AddressedBatch) -> None:
             kept.append(envelope)
             continue
         addressed.undeclared_edges -= 1
+        # The edge carries no name (see edges.edge_envelope), so the notice names it by its two ends as addressed.
+        ends = " -> ".join(str(envelope["edge"].get(f"{side}_ref") or envelope["edge"].get(f"{side}_key")) for side in ("from", "to"))
         addressed.notices.append(
             (
                 "UNDECLARED_EDGE_RETIRED",
-                f"{envelope['edge']['edge_type']} {envelope['entity']['name']}: left out; its fixed id "
+                f"{envelope['edge']['edge_type']} {ends}: left out; its fixed id "
                 f"{envelope['entity']['entity_id']} is tombstoned and the type declares no identity to find "
                 "a live edge by, so it cannot be written again until it does.",
             )

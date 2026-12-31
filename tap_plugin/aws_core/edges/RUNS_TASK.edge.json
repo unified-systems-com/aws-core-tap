@@ -14,5 +14,6 @@
   },
   "default_dimensions": {
     "tap.computing.cloud": "aws"
-  }
+  },
+  "at_most_one_live_per_source": false
 }

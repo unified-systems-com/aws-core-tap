@@ -2920,7 +2920,7 @@ hybrid one; (b) `INSTALLED_PENDING_REBOOT` and `AVAILABLE_SECURITY_UPDATE` are e
 are, and `INSTALLED_REJECTED` is not.
 
 **The cross-plugin dependency** is the one `req-aws-landing-zone-inspector-compliance` names: compliance_core is an
-optional `depends_on` at `min_version = "0.9.4"`, written by slug and read through the registries, never imported.
+optional `depends_on` at `min_version = "0.10.0"`, written by slug and read through the registries, never imported.
 This projection writes the same contract (`compliance_finding`, `compliance_vulnerability`,
 `CONCERNS_COMPLIANCE_VULNERABILITY` with `fix_state`, `CARRIES_COMPLIANCE_FINDING`) and adds one edge type of
 aws_core's own, `RESOLVES_VULNERABILITY`. Its readiness is the Inspector projection's check, since the contract is the
@@ -2938,7 +2938,7 @@ same.
   back-fills, a projection failure never touches the collection, and a region whose walk failed this run is projected
   from the edges its last good read left (a failed read retires nothing, `req-aws-core-ssm-patch-state-10`).
 - **Readiness.** The self-test fails (`SSM_COMPLIANCE_READY`, misconfigured) when the switch is on and compliance_core
-  is not installed, older than 0.9.4, or lacks a type, field or edge the contract names. The run makes the same check
+  is not installed, older than 0.10.0, or lacks a type, field or edge the contract names. The run makes the same check
   before it projects: on a failure the AWS data is still collected and written, and the run records
   `SSM_COMPLIANCE_PROJECTION_FAILED` as an error with the reason, also named in the run summary. A rejected projection
   batch is recorded the same way.
@@ -3110,7 +3110,7 @@ but nothnig related to aws. full stop. rip out anything that was accidentally pu
 
 computing_core 0.13.3 still carries these conventions; computing_core 0.14.0 removes them. aws_core imports only
 generic names from computing_core (`HOST_TYPE`, `HOST_GROUP_TYPE` and their key entries, `OCI_DIGEST`, the
-`HostGroup` model), so it ran on both; it now pins `computing-core-tap>=0.15.0,<0.17` (the package distro key, aws-core-tap#356). On 0.14.0 computing_core no longer checks
+`HostGroup` model), so it ran on both; it then pinned `computing-core-tap>=0.15.0,<0.17` (the package distro key, aws-core-tap#356), and now pins `computing-core-tap>=0.17.0,<0.18` (computing_core's release on tap 0.10; no older release boots on tap 0.10). On 0.14.0 computing_core no longer checks
 an AWS group's shape, so aws_core's own check (`-4`) is the only one.
 
 #### Implementation

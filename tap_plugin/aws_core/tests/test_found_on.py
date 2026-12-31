@@ -51,6 +51,17 @@ def test_an_ec2_inspector_finding_is_found_on_its_instances_host() -> None:
 
 
 @INSPECTOR
+def test_no_edge_is_sent_with_a_name() -> None:
+    """A name made of an edge's two keys and its type runs past what core's name column takes (this one is 261
+    characters), and tap 0.10 writes the name of an edge it already holds, so the second run's batch was refused
+    whole (the stored-row test below is that run). The envelope carries none, and nothing is cut short."""
+    out = compliance.project([row(1)], [])
+    from_key = finding_ref(row(1)["finding_arn"]).partition(":")[2]
+    assert len(f"{from_key} {FOUND_ON} {host_ref(INSTANCE_ID).partition(':')[2]}") > 255
+    assert out.edges and all("name" not in e["entity"] for e in out.edges)
+
+
+@INSPECTOR
 def test_a_resolved_finding_still_says_where_it_was_found() -> None:
     closed = row(1, status="CLOSED")
     assert _found_on(compliance.project([closed], [])) == {(finding_ref(closed["finding_arn"]), host_ref(INSTANCE_ID))}

@@ -322,6 +322,7 @@ def test_an_undeclared_edge_ended_on_the_grid_is_left_out_not_a_wedge(monkeypatc
     assert node_id(RECORD, _RECORD_KEY) != old_record
     (notice,) = [w for w in again._ctx.report.entries("warn") if w["message_code"] == "UNDECLARED_EDGE_RETIRED"]
     assert str(edge_id) in notice["message"]
+    assert _DIST_ARN in notice["message"]  # the edge has no name; the notice names it by its ends
     assert live_edges(RESOLVES, node_id(RECORD, _RECORD_KEY), node_id(DIST, _DIST_ARN)) == []
 
 

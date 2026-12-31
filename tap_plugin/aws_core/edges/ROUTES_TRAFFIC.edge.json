@@ -34,5 +34,6 @@
     "aws_core__aws_alb",
     "aws_core__aws_elb",
     "aws_core__aws_cloudfront_distribution"
-  ]
+  ],
+  "at_most_one_live_per_source": false
 }

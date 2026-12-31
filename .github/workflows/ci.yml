@@ -25,10 +25,11 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    # 9556e367 is tap v0.7.1, this plugin's requires_tap floor (the fleet floor, tap#1760; 0001_baseline depends on
-    # tap v0.6.0's tap_grid 0001_baseline): its plugin-ci runs `makemigrations --check` over the plugin's app labels, so a model change without its
+    # 2ec96262 is tap v0.10.0-rc.1, the first 0.10 candidate and this plugin's requires_tap floor (0001_baseline
+    # depends on tap v0.6.0's tap_grid 0001_baseline); the pin moves to the v0.10.0 commit when 0.10.0 is final.
+    # Its plugin-ci runs `makemigrations --check` over the plugin's app labels, so a model change without its
     # migration fails here (unified-systems-com/tap#1284). Renovate does not track this pin: move it on purpose.
-    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@9556e3670b1bc90351bae0b89fd4bb5f6fc2e831 # v0.7.1
+    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@2ec962621b5826807c46a040c4c0dda9374ae2cc # v0.10.0-rc.1
     with:
       plugin_slug: aws_core
       # The test database is built by applying every migration, and each generated type adds a live and
