@@ -15,8 +15,10 @@ from typing import Any
 
 import pytest
 from tap_plugin.aws_core.collectors.boto3_collector.findings import (
+    CLOSED_WINDOW_DAYS,
     READ_THROUGH,
     WATERMARK_OVERLAP,
+    FindingsReads,
     read_through_of,
     watermark_key,
 )
@@ -50,7 +52,11 @@ def test_a_first_run_reads_in_full_and_writes_a_watermark_per_clean_source() -> 
 
 
 @pytest.mark.spec("req-aws-landing-zone-findings-10")
-def test_a_watermark_filters_each_source_and_counts_say_they_are_not_totals() -> None:
+def test_a_watermark_filters_each_source_and_counts_say_they_are_not_totals(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The closed-findings window is counted back from the wall clock, and a closed read starts at the later of the
+    # window's start and the watermark. Hold the window where it stood when this run started, so the watermark is
+    # inside it on any day the test runs (it fell out of it 30 days after WATERMARK).
+    monkeypatch.setattr(FindingsReads, "_since", lambda self: STARTED - timedelta(days=CLOSED_WINDOW_DAYS))
     aws = with_findings()
     marks = {watermark_key("guardduty", MGMT, WEST): WATERMARK, watermark_key("securityhub", MGMT, WEST): WATERMARK}
     read = collect(aws, run_started=STARTED, read_through=marks)

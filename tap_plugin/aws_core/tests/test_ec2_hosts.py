@@ -242,7 +242,7 @@ def _stamped_run() -> Iterator[Any]:
         source="t:run",
         name="run",
         description="a test run",
-        metadata={RUN_CONFIG_KEY: run_config(authority=False, budget=None, collector="test")},
+        metadata={RUN_CONFIG_KEY: run_config(authority_off="both", budget=0, collector="test")},
     )
     prior = get_caller_context()
     set_caller_context(CallerContext(user=prior.user if prior else None, batch_id=str(run.entity_id)))

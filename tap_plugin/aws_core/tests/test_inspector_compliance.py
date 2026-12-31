@@ -287,10 +287,11 @@ def test_readiness_names_a_missing_or_old_plugin(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(compliance, "_plugin_version", lambda: False)
     assert "not installed" in compliance.readiness()
     monkeypatch.setattr(compliance, "_plugin_version", lambda: "0.8.7")
-    assert "older than 0.9.4" in compliance.readiness()
-    # 0.9.3 predates FOUND_ON_COMPLIANCE_TARGET (aws-core-tap#340): refused while an option is on.
-    monkeypatch.setattr(compliance, "_plugin_version", lambda: "0.9.3")
-    assert "0.9.3 is older than 0.9.4" in compliance.readiness()
+    assert "older than 0.10.0" in compliance.readiness()
+    # 0.9.4 is the last release before compliance_core's tap 0.10 release: refused while an option is on. It also
+    # proves the comparison is by version, not by text ("0.9.4" sorts after "0.10.0" as a string).
+    monkeypatch.setattr(compliance, "_plugin_version", lambda: "0.9.4")
+    assert "0.9.4 is older than 0.10.0" in compliance.readiness()
     monkeypatch.setattr(compliance, "_plugin_version", lambda: None)
     assert "names no version" in compliance.readiness()
 

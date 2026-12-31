@@ -40,6 +40,9 @@ _SEEDED_THROUGH_0_10 = "01a225b2-d0dc-7624-bea7-324a1034415d"
 #: The batch that carried it.
 _V0_BATCH = "01a225b2-d0dc-7624-bea7-32499afe4ffe"
 _ACCOUNT = "111122223333"
+#: What these tests state for the two fields tap 0.10 requires on every collector configuration and fills in for none
+#: (req-tap-cares-runconfig-reconcile-2): authority off and nothing probed. No test here reconciles.
+_RECONCILE_OFF: dict[str, Any] = {"reconcile_authority": False, "reconcile_budget": 0}
 _ROLE = f"arn:aws:iam::{_ACCOUNT}:role/tap-collector"
 
 _STATIC = {"access_key_id": "AKIA", "secret_access_key": "shh", "partition": "aws"}
@@ -320,7 +323,11 @@ def test_core_saves_a_configuration_and_a_falsifier_reads_the_revision_the_run_u
     used = settings(["us-west-2"], expected_account_id=_ACCOUNT)
     with acting_as(_operator("cares.configure", "grid.write", "grid.read")):
         configuration = create_run_configuration(
-            component="aws_core:boto3", name="prod", settings=used, secret_ref="aws_core:boto_collector"
+            component="aws_core:boto3",
+            name="prod",
+            settings=used,
+            secret_ref="aws_core:boto_collector",
+            **_RECONCILE_OFF,
         )
         update_run_configuration(configuration.entity_id, settings=settings(["eu-west-1"]))
     assert configuration.schema_id == SCHEMA_ID and configuration.schema_version == 1
@@ -413,6 +420,10 @@ def _v0_bundle() -> dict[str, Any]:
                             "configurability": "not_configurable",
                             "settings": {},
                             "seeded_by": "plugin:aws_core",
+                            # Not in the bundle v0.10.3 shipped: tap 0.10 refuses a collector configuration that
+                            # states neither, a seeded one included (req-tap-cares-runconfig-reconcile-2), so the
+                            # row this test removes cannot be made without them.
+                            **_RECONCILE_OFF,
                         },
                     }
                 ],
@@ -481,7 +492,11 @@ def test_the_bundle_tombstones_exactly_the_v0_10_configuration(monkeypatch: pyte
     _grid_that_ran_0_10(monkeypatch)
     with acting_as(_operator("cares.configure", "grid.write", "grid.read")):
         kept = create_run_configuration(
-            component="aws_core:boto3", name="prod", settings=settings(), secret_ref="aws_core:boto_collector"
+            component="aws_core:boto3",
+            name="prod",
+            settings=settings(),
+            secret_ref="aws_core:boto_collector",
+            **_RECONCILE_OFF,
         )
     deleter = get_builtin_actor("tap_test")
     for _boot in range(2):

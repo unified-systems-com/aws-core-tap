@@ -35,7 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .identity import edge_ref, node_ref, split_node_ref
+from .identity import edge_ref, node_ref
 from .paths import eval_path
 from .projection import ProjectedNode
 
@@ -102,15 +102,18 @@ def edge_envelope(
     structural edges (footprint containment, the Organizations and landing-zone readers) cannot
     drift apart. Core finds the edge by its type's declared identity (``req-grid-edge-identity``);
     :func:`.batch.address_batch` rewrites an endpoint the batch carries no node for to a natural key.
+
+    The envelope carries no ``name``. An edge's name is a label, never its identity (that is its type,
+    endpoints and discriminators), and core never stored the one sent here until tap 0.10, which writes
+    it to an edge it already holds. A name made of two keys and the type slug runs past what core's name
+    column takes, so the second run to send such an edge had its whole batch refused. Sending none leaves
+    an edge with the name core gives it, as before 0.10, and cuts nothing short.
     """
-    from_key = split_node_ref(from_ref)[1]
-    to_key = split_node_ref(to_ref)[1]
     properties = dict(properties or {})
     return {
         "entity": {
             "ref": edge_ref(edge_type, from_ref, to_ref, _discriminator_values(edge_type, properties)),
             "entity_type": "edge",
-            "name": f"{from_key} {edge_type} {to_key}",
             "dimensions": dict(dimensions),
         },
         "edge": {
