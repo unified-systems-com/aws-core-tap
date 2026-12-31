@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.12.0](https://github.com/unified-systems-com/aws-core-tap/compare/v0.11.3...v0.12.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* requires tap >=0.10.0-rc.1, computing_core >=0.17.0 and compliance_core >=0.10.0; a grid made by an earlier tap cannot be booted.
+
+### Features
+
+* declare at_most_one_live_per_source on every edge type ([a315521](https://github.com/unified-systems-com/aws-core-tap/commit/a31552172bc5c2cce7e32c674a958706c9206b52))
+* index every history table by subject and history key ([42f5184](https://github.com/unified-systems-com/aws-core-tap/commit/42f5184013fdfc1049f71110eaa331a993515183))
+
+
+### Bug Fixes
+
+* **boot:** state install.offline in the CI record ([2bff133](https://github.com/unified-systems-com/aws-core-tap/commit/2bff133ec7e8d0f30537fa8b312c39ca5233fa27))
+* run on tap 0.10 ([01699f0](https://github.com/unified-systems-com/aws-core-tap/commit/01699f0f5010d1eda30ec71d52af3ddf9f2ac150))
+
 ## [0.11.3](https://github.com/unified-systems-com/aws-core-tap/compare/v0.11.2...v0.11.3) (2026-12-17)
 
 
