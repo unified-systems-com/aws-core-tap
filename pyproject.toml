@@ -46,8 +46,8 @@ dynamic = ["version"]
 # computing_core cannot boot on tap 0.10. <0.18 is the cap at the next minor, as before.
 # Our own *-tap packages stay ranges; it resolves through the boot record's git source.
 dependencies = [
-    "boto3==1.44.15",
-    "botocore==1.44.15",
+    "boto3==1.45.11",
+    "botocore==1.45.11",
     "computing-core-tap>=0.17.0,<0.19",
 ]
 
