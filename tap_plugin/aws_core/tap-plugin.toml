@@ -54,12 +54,12 @@ plugin_version = "0.12.1" # x-release-please-version
 # 0.7.1: the fleet floor (unified-systems-com/tap#1760): the boot-record identity block (tap#1759) and the required
 # run= keyword on CollectionContext (tap PR 1737, aws-core-tap#336). Plugin CI tested against that tag until the
 # 0.10 floor below.
-# 0.10.0-rc.1: the floor. tap 0.10 is a breaking release: it boots fresh grids only, and it requires install.offline
+# 0.10.0: the floor. tap 0.10 is a breaking release: it boots fresh grids only, and it requires install.offline
 # in every boot record and at_most_one_live_per_source on every edge type. This plugin states false for both, the
 # behaviour before the keys existed: boot/ci.boot.json says "offline": false and every edge type says
 # at_most_one_live_per_source = false. Plugin CI tests against this tag, and the plugin-ci.yml pin in
 # .github/workflows/ci.yml is its commit; the floor and the pin move to 0.10.0 when it is final.
-requires_tap = ">=0.10.0-rc.1"  # tap 0.10 is a breaking release: it boots fresh grids only, and it requires install.offline in boot records and at_most_one_live_per_source on edge types (unified-systems-com/tap#1760)
+requires_tap = ">=0.10.0"  # tap 0.10 is a breaking release: it boots fresh grids only, and it requires install.offline in boot records and at_most_one_live_per_source on edge types (unified-systems-com/tap#1760)
 slug = "aws_core"
 name = "TAP AWS Core"
 description = "Resource-type models and edge types for AWS cloud infrastructure."
