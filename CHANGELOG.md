@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.2](https://github.com/unified-systems-com/aws-core-tap/compare/v0.12.1...v0.12.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* require tap 0.10.0 ([9e94509](https://github.com/unified-systems-com/aws-core-tap/commit/9e945094b0d11733f8afc125b908db002a206ac1))
+* require tap 0.10.0 ([5402247](https://github.com/unified-systems-com/aws-core-tap/commit/540224750cba61d40c4542793f97501452f91bf3))
+
 ## [0.12.1](https://github.com/unified-systems-com/aws-core-tap/compare/v0.12.0...v0.12.1) (2026-12-31)
 
 
